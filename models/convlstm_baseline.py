@@ -85,7 +85,12 @@ class TyphoonSequenceDataset(Dataset):
         typhoon_ids: list[str] | None = None,
     ):
         import zarr
-        self.zarr   = zarr.open(str(zarr_path))
+        _store = zarr.open(str(zarr_path))
+        # zarr 3.x open() on an array path returns a Group; fall back to open_array
+        if hasattr(_store, "oindex"):
+            self.zarr = _store
+        else:
+            self.zarr = zarr.open_array(str(zarr_path), mode="r")
         self.t_in   = t_in
         self.windows: list[tuple[list[int], int]] = []   # (in_frame_idxs, tgt_frame_idx)
 
@@ -107,11 +112,16 @@ class TyphoonSequenceDataset(Dataset):
     def __getitem__(self, idx: int) -> TyphoonWindow:
         in_idxs, tgt_idx = self.windows[idx]
 
-        # Images
+        # Images  (zarr 2: array[i, 0];  zarr 3: array.oindex[i, 0])
+        def _read_frame(fi: int) -> np.ndarray:
+            if hasattr(self.zarr, "oindex"):
+                return np.asarray(self.zarr[fi, 0])
+            return np.asarray(self.zarr.oindex[fi, 0])
+
         imgs_in = np.stack(
-            [self.zarr[i, 0] for i in in_idxs], axis=0
+            [_read_frame(i) for i in in_idxs], axis=0
         ).astype(np.float32)                         # (T_in, H, W)
-        img_tgt = self.zarr[tgt_idx, 0].astype(np.float32)  # (H, W)
+        img_tgt = _read_frame(tgt_idx).astype(np.float32)  # (H, W)
 
         imgs_in = (imgs_in - BT_MEAN) / BT_STD
         img_tgt = (img_tgt - BT_MEAN) / BT_STD
