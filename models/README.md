@@ -1,0 +1,345 @@
+# models — 台风预测基线模型
+
+## 目录
+
+- [convlstm\_baseline.py](#convlstm_baselinepy)
+  - [模型结构](#模型结构)
+  - [数据流](#数据流)
+  - [损失函数](#损失函数)
+  - [训练](#训练)
+  - [推理与评估](#推理与评估)
+  - [CLI 参数](#cli-参数)
+- [transformer\_baseline.py](#transformer_baselinepy)
+  - [架构概述](#架构概述)
+  - [与 ConvLSTM 对比](#与-convlstm-对比)
+  - [训练](#训练-1)
+  - [CLI 参数](#cli-参数-1)
+- [输出文件](#输出文件)
+
+---
+
+## convlstm\_baseline.py
+
+读取 `data/benchmark/typhoon_prediction/config.yaml`，对 Digital Typhoon 数据集做**单步台风预测**：
+
+- **输出 A**：下一帧红外亮温图像（256×256）
+- **输出 B**：下一时刻的位置增量 Δ(lat, lon)（pressure/wind 隐含在图像里）
+
+---
+
+## 模型结构
+
+```
+输入图像序列                    元数据序列
+(B, T, 1, 256, 256)           (B, T, 4)
+        │                           │
+        ▼  对每个时间步独立运行       │ 仅 lat/lon 用于 FiLM
+┌───────────────────┐               │
+│   空间编码器        │               │
+│  Conv(1→16, s=2)  │               │
+│  Conv(16→32, s=2) │               │
+│  256px → 64px     │               │
+└────────┬──────────┘               │
+         │ (B, 32, 64, 64)          │
+         ▼                          ▼
+┌────────────────────┐     ┌─────────────────┐
+│  ConvLSTM Cell 1   │◄─── h₁,c₁（循环）      │ FiLM(lat,lon)
+│  32 → 64 ch        │     └──── γ₁·h₁ + β₁ ─┘
+└────────┬───────────┘
+         │ h₁ (B, 64, 64, 64)
+         ▼
+┌────────────────────┐     ┌─────────────────┐
+│  ConvLSTM Cell 2   │◄─── h₂,c₂（循环）      │ FiLM(lat,lon)
+│  64 → 64 ch        │     └──── γ₂·h₂ + β₂ ─┘
+└────────┬───────────┘
+         │ h₂ (B, 64, 64, 64)  ← 仅取最后一步
+         │
+    ┌────┴──────────────┐
+    │                   │
+    ▼                   ▼
+┌──────────────┐  ┌──────────────────┐
+│  图像解码器   │  │  标量头 MLP       │
+│  ConvTrans   │  │  GAP(h₂) → (B,64)│
+│  64→32→16→1  │  │  Linear(64→64→2) │
+│  64→256px    │  └────────┬─────────┘
+└──────┬───────┘           │
+       │                   ▼
+       ▼            Δ(lat, lon)
+  Î_{t+1}              (B, 2)
+(B, 1, 256, 256)
+```
+
+### 各模块说明
+
+| 模块 | 输入 | 输出 | 细节 |
+|------|------|------|------|
+| 空间编码器 | `(B, 1, 256, 256)` | `(B, 32, 64, 64)` | stride-2 Conv×2，时间步间共享权重 |
+| ConvLSTM Cell 1 | `feat + h₁` | `h₁ (B, 64, 64, 64)` | 单个 Conv2d 计算四门 i/f/g/o |
+| MetaFiLM 1 | `(B, 2)` lat/lon | `γ₁, β₁ (B, 64, 1, 1)` | SiLU MLP，残差初始化 γ≈1, β≈0 |
+| ConvLSTM Cell 2 | `h₁ + h₂` | `h₂ (B, 64, 64, 64)` | 同上 |
+| MetaFiLM 2 | `(B, 2)` lat/lon | `γ₂, β₂ (B, 64, 1, 1)` | 同上 |
+| 图像解码器 | `h₂` | `(B, 1, 256, 256)` | ConvTranspose×2 上采样 |
+| 标量头 MLP | `GAP(h₂)` | `(B, 2)` Δ(lat, lon) | 不再需要 meta concat |
+
+**参数量**：583,875（约 0.58M）
+
+---
+
+## 数据流
+
+```
+data/benchmark/typhoon_prediction/
+    config.yaml          ← 读取 T_in=6, processed_dir 等参数
+    train.parquet        ← frame_idx + lat/lon/pressure/wind/grade
+
+data/processed/digital_typhoon/
+    images.zarr          ← (N, 1, 256, 256) float32 亮温 K
+    metadata.parquet
+
+                  滑动窗口构建（步长=1）
+                  ┌──────────────────────────────────────────────┐
+台风序列帧: │ 1 │ 2 │ 3 │ 4 │ 5 │ 6 │ 7 │ 8 │ 9 │ ...  │
+                  └──────────────────────────────────────────────┘
+窗口 0:     [1  2  3  4  5  6] → 目标 7
+窗口 1:       [2  3  4  5  6  7] → 目标 8
+窗口 2:         [3  4  5  6  7  8] → 目标 9
+...
+
+数据集划分：按台风 ID 随机 85% train / 15% val
+（当 benchmark val/test 为空时自动退回此方案）
+```
+
+### 归一化
+
+| 变量 | 均值 | 标准差 | 备注 |
+|------|------|--------|------|
+| 亮温 BT | 250 K | 30 K | 图像归一化 |
+| lat | 20° | 10° | |
+| lon | 140° | 20° | |
+| pressure | 990 hPa | 15 hPa | |
+| wind | 30 kt | 20 kt | |
+| Δ(标量) | 0 | 同上 `std` | delta 用相同 std 归一化 |
+
+---
+
+## 损失函数
+
+$$\mathcal{L} = \underbrace{\text{MSE}(\hat{I}_{t+1},\, I_{t+1})}_{\mathcal{L}_\text{img}} + \lambda \cdot \underbrace{\text{MSE}(\hat{\Delta},\, \Delta)}_{\mathcal{L}_\text{meta}}$$
+
+- $\hat{\Delta} = \Delta(\text{lat}, \text{lon})$（2 维）；pressure/wind 隐含在图像里不再显式预测
+- $\lambda = 10$（默认），补偿图像与标量量级差异
+- 梯度裁剪：norm ≤ 1.0，防止 ConvLSTM 梯度爆炸
+- 优化器：Adam，lr=1e-3，CosineAnnealingLR 调度
+
+---
+
+## 训练
+
+```bash
+# 默认配置（30 epoch，batch=4，自动选设备）
+python models/convlstm_baseline.py
+
+# 自定义
+python models/convlstm_baseline.py \
+    --epochs 50 \
+    --batch-size 8 \
+    --lr 3e-4 \
+    --lam 10 \
+    --device cuda          # 或 mps / cpu
+
+# 指定 benchmark 目录（非默认路径时）
+python models/convlstm_baseline.py \
+    --benchmark-dir data/benchmark/typhoon_prediction
+
+# 后台训练并记录日志
+nohup python models/convlstm_baseline.py > /tmp/train.log 2>&1 &
+tail -f /tmp/train.log
+```
+
+训练过程输出：
+
+```
+Epoch  train_loss  train_img  train_meta   val_loss   val_img   val_meta
+────────────────────────────────────────────────────────────────────────
+    1      0.1839      0.0810      0.0103     0.1611    0.0760    0.0085 ✓
+    2      ...
+```
+
+`✓` 表示 val loss 创新低，自动保存 checkpoint。
+
+---
+
+## 推理与评估
+
+```bash
+# 加载最优 checkpoint，打印验证集前 5 个样本的标量误差
+python models/convlstm_baseline.py --eval-only
+```
+
+输出示例：
+
+```
+──────────────────────────────────────────────────────────────────────
+Sample    Δlat err    Δlon err      ΔP err   Δwind err
+──────────────────────────────────────────────────────────────────────
+     0       0.23°       0.31°    1.2 hPa      3.4 kt
+     1       0.18°       0.25°    0.9 hPa      2.8 kt
+──────────────────────────────────────────────────────────────────────
+```
+
+误差单位已还原为物理量（度 / hPa / kt）。
+
+---
+
+## CLI 参数
+
+| 参数 | 默认 | 说明 |
+|------|------|------|
+| `--benchmark-dir` | `data/benchmark/typhoon_prediction` | benchmark 目录，读取 config.yaml |
+| `--epochs` | 30 | 训练轮数 |
+| `--batch-size` | 4 | 批大小 |
+| `--lr` | 1e-3 | 初始学习率 |
+| `--lam` | 10.0 | 标量损失权重 λ |
+| `--ckpt-dir` | `models/checkpoints` | checkpoint 保存目录 |
+| `--eval-only` | — | 只跑评估，不训练 |
+| `--device` | `auto` | `auto` / `cpu` / `cuda` / `mps` |
+
+---
+
+---
+
+## transformer\_baseline.py
+
+参照 **Earthformer**（Gao et al., NeurIPS 2022）和 **EF Sat2Rad**（Liu et al., AMS AIES 2024）的思路，用 **Cuboid 三维局部窗口注意力**替换 ConvLSTM 的循环结构。所有帧并行处理，时空联合建模，更适合 GPU 批量训练。
+
+### 架构概述
+
+```
+输入图像序列                      元数据序列
+(B, T, 1, 256, 256)              (B, T, 4)
+        │                              │
+        ▼  per-frame CNN 编码器（共享权重）│
+┌────────────────────┐                 │
+│  Conv(1→32, s=2)   │ 256→128 px      │
+│  Conv(32→64, s=2)  │ 128→64 px       │
+└────────┬───────────┘                 │
+         │ (B, T, 64, 64, 64)          │
+         ▼                             │
+┌──────────────────────────────┐       │
+│  CuboidST Block × 4          │       │
+│  ┌────────────────────────┐  │       │
+│  │ Cuboid 3D 窗口注意力    │  │       │
+│  │ (t_win=2, h=8, w=8)    │  │       │
+│  │ 128 tokens / 窗口       │  │       │
+│  │ 时空联合 MHA            │  │       │
+│  └────────────────────────┘  │       │
+│  + LayerNorm + FFN            │       │
+└────────────┬─────────────────┘       │
+             │ 取最后时间步 (B, 64, 64, 64)
+        ┌────┴──────────────────┐      │
+        │                       │      │
+        ▼                       ▼      │
+┌──────────────┐   ┌────────────────────────────────┐
+│  图像解码器   │   │  标量头 MLP                     │
+│  ConvTrans×2 │   │  GAP(last) → (B, 64)           │
+│  64→32→16→1  │   │  concat last_meta → (B, 68)    │
+│  64→256 px   │   │  Linear(68→128→64→4)            │
+└──────┬───────┘   └──────────────┬─────────────────┘
+       │                          │
+       ▼                          ▼
+  Î_{t+1}                 Δ(lat, lon, P, wind)
+(B, 1, 256, 256)                (B, 4)
+```
+
+**Cuboid 注意力原理：**
+
+将 `(T, H, W)` 时空体切成不重叠的三维 cuboid `(t_win × h_win × w_win)`，在每个 cuboid 内做完整 Multi-head Self-Attention。默认 `(2, 8, 8)` = 128 tokens/窗口。
+
+与之前的分解式方案的关键差异：
+
+| | 分解式（旧） | Cuboid（新） |
+|-|------------|------------|
+| 耦合方式 | 空间 → 时间两步串联，各自独立 | 时空在同一 attention 中联合建模 |
+| 跨帧位置交互 | 位置 (t=0, h=3) 无法直接 attend (t=1, h=4) | 同一 cuboid 内可直接交互，捕捉台风眼移动 |
+| 计算量 | O(T·H·W·win² + T²·H·W) | O(T·H·W·(t_win·h_win·w_win)²) — 同量级 |
+
+### 各模块说明
+
+| 模块 | 输入 | 输出 | 参数量 |
+|------|------|------|--------|
+| CNN 编码器（共享） | `(B·T, 1, 256, 256)` | `(B·T, 64, 64, 64)` | ~18K |
+| CuboidAttention（每块） | `(B, T, 64, 64, 64)` | 同形状 | ~66K |
+| 图像解码器 | `(B, 64, 64, 64)` | `(B, 1, 256, 256)` | ~43K |
+| 标量头 MLP | `(B, 64)` | `(B, 2)` Δ(lat,lon) | ~4K |
+
+**参数量**：~287,285（约 0.29M）
+
+| 维度 | ConvLSTM | Transformer |
+|------|----------|-------------|
+| 时序建模 | 循环（串行，T 步顺序执行） | 注意力（并行，全帧同时处理） |
+| 时空耦合 | 空间卷积 + 时序循环（解耦） | Cuboid 联合注意力（耦合） |
+| 地理条件化 | FiLM(lat,lon)，每个 LSTM 步调制 | FiLM(lat,lon)，每个 Block 调制 |
+| 标量预测 | GAP → MLP → Δ(lat,lon) | GAP → MLP → Δ(lat,lon) |
+| 空间感受野 | 逐层扩展（卷积核 3×3） | 局部 cuboid（2×8×8） |
+| 参数量 | 0.58M | 0.31M（默认 dim=64） |
+| 优化器 | Adam + CosineAnnealing | AdamW + Warmup-Cosine |
+| 损失函数 | 相同：MSE(img) + λ·MSE(Δlat,Δlon) | 相同 |
+| checkpoint | `convlstm_best.pt` | `transformer_best.pt` |
+
+### 训练
+
+```bash
+# 默认配置（dim=64, 4 blocks, 4 heads, t_win=2, win=8）
+python models/transformer_baseline.py
+
+# GPU 大配置（建议 cuda 上使用）
+python models/transformer_baseline.py \
+    --dim 128 --n-blocks 6 --n-heads 8 --t-win 3 --win-size 8 \
+    --epochs 50 --batch-size 16 --lr 3e-4 --device cuda
+
+# 仅评估
+python models/transformer_baseline.py --eval-only
+
+# 后台
+nohup python models/transformer_baseline.py > /tmp/train_tf.log 2>&1 &
+tail -f /tmp/train_tf.log
+```
+
+训练额外输出当前学习率（支持 warmup）：
+
+```
+Epoch  train_loss  train_img  train_meta   val_loss   val_img   val_meta        lr
+────────────────────────────────────────────────────────────────────────────────────
+    1      0.2103      0.0921      0.0118     0.1834    0.0812    0.0102  5.00e-05 ✓
+    2      ...
+```
+
+### CLI 参数
+
+| 参数 | 默认 | 说明 |
+|------|------|------|
+| `--benchmark-dir` | `data/benchmark/typhoon_prediction` | benchmark 目录 |
+| `--epochs` | 30 | 训练轮数 |
+| `--batch-size` | 4 | 批大小 |
+| `--lr` | 5e-4 | 初始学习率 |
+| `--lam` | 10.0 | 标量损失权重 λ |
+| `--dim` | 64 | 特征通道宽度 |
+| `--n-blocks` | 4 | CuboidST Block 数量 |
+| `--n-heads` | 4 | 注意力头数 |
+| `--t-win` | 2 | 时间维度窗口大小 |
+| `--win-size` | 8 | 空间窗口大小（`h_win = w_win`） |
+| `--ckpt-dir` | `models/checkpoints` | checkpoint 保存目录 |
+| `--eval-only` | — | 只跑评估 |
+| `--device` | `auto` | `auto` / `cpu` / `cuda` / `mps` |
+
+---
+
+## 输出文件
+
+```
+models/
+    checkpoints/
+        convlstm_best.pt      ← ConvLSTM val loss 最优权重
+        transformer_best.pt   ← Transformer val loss 最优权重
+    README.md                 ← 本文件
+```

@@ -1,0 +1,497 @@
+\documentclass[aspectratio=169, 10pt]{beamer}
+
+% ---- Theme ----
+\usetheme{metropolis}
+\metroset{block=fill}
+\setbeamertemplate{frame numbering}[fraction]
+
+% ---- Fonts ----
+\usepackage{fontspec}
+\usepackage{xeCJK}
+\setCJKmainfont{PingFang SC}
+\setCJKsansfont{PingFang SC}
+\setmainfont{Helvetica Neue}
+\setsansfont{Helvetica Neue}
+
+% ---- Packages ----
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, decorations.pathreplacing}
+\usepackage{xcolor}
+\usepackage{amsmath}
+
+% ---- TikZ styles (defined in preamble to avoid beamer ## conflicts) ----
+\tikzset{
+  convbox/.style={draw=#1, rounded corners=3pt, minimum height=0.65cm,
+                  font=\footnotesize, align=center, fill=#1!18},
+  arr/.style={-{Stealth[length=4pt]}, thick, color=primary},
+  lbl/.style={font=\scriptsize, color=gray},
+}
+
+% ---- Colors ----
+\definecolor{primary}{HTML}{2E4057}
+\definecolor{accent}{HTML}{048A81}
+\definecolor{warn}{HTML}{D64045}
+\definecolor{mild}{HTML}{E07A2F}
+\definecolor{light}{HTML}{EDF2F4}
+\definecolor{purple}{HTML}{6B4E9B}
+
+\setbeamercolor{frametitle}{bg=primary, fg=white}
+\setbeamercolor{progress bar}{fg=accent}
+\setbeamercolor{alerted text}{fg=warn}
+\setbeamercolor{example text}{fg=accent}
+
+% ---- Metadata ----
+\title{遥感多波段长时序预测}
+\subtitle{第二周进度汇报}
+\date{2026年7月}
+
+% ====================================================================
+\begin{document}
+
+\maketitle
+
+\begin{frame}{目录}
+  \tableofcontents[hideallsubsections]
+\end{frame}
+
+\section{工作计划}
+
+\begin{frame}{整体计划}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{\color{primary}P1 — 数据与基准建设}
+        {\small
+        \textbf{目标}：构建长时预测 Benchmark 配置\\[4pt]
+        \begin{itemize}
+          \item 实现统一数据接口层（抽象基类）
+          \item 先接入 Digital Typhoon 验证接口
+          \item 定义输入窗口、预测步长、评估指标
+          \item Benchmark YAML 配置，支持一键复现
+        \end{itemize}
+        }
+        \textbf{产出}：{\small 数据加载器 + Benchmark 配置文件}
+      \end{block}
+      \vspace{4pt}
+      \begin{block}{\color{primary}P2 — 基线模型对比}
+        {\small
+        \begin{itemize}
+          \item ConvLSTM、Transformer（EF Sat2Rad）、扩散模型接入统一接口
+        \end{itemize}
+        }
+        \textbf{产出}：{\small 2--3 个模型对比结果}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{\color{accent}P3 — LLM Agent 框架}
+        {\small
+        \textbf{目标}：实验调度 Agent 原型\\[4pt]
+        \begin{itemize}
+          \item 接收自然语言任务描述
+          \item 自动生成实验配置（YAML）
+          \item 调用训练/评估脚本，归档结果
+          \item 生成比较报告，记录实验日志
+        \end{itemize}
+        技术栈：API + Tool Use，Gradio 前端，LangChain Agent 后端
+        }
+        \textbf{产出}：{\small Agent 脚本 + 实验日志}
+      \end{block}
+      \vspace{4pt}
+      \begin{block}{\color{accent}P4 — 可视化与案例分析}
+        {\small
+        \begin{itemize}
+          \item 预测序列可视化前端
+          \item 台风/强对流案例报告
+          \item 误差增长、提前量、不确定性分析
+        \end{itemize}
+        }
+        \textbf{产出}：{\small 案例报告 + 汇报材料}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+% ====================================================================
+\section{W1 回顾}
+
+% ── W1 回顾 1：技术路线 ──────────────────────────────────────────────
+\begin{frame}{技术路线调研}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{\color{warn}ConvLSTM}
+        {\small Shi et al., \textit{NeurIPS 2015}\\
+        LSTM + 卷积，时序 + 空间联合建模\\
+        本项目选作\textbf{基线模型}}
+      \end{block}
+      \vspace{4pt}
+      \begin{block}{\color{mild}Transformer}
+        {\small EF Sat2Rad（arxiv 2310.19515）\\
+        长程时序依赖更强，退化更慢}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{\color{accent}扩散模型}
+        {\small DDMS（arxiv 2404.10512）\\
+        FY-4A 亮温，4 h 提前量，超越 NWP}
+      \end{block}
+      \vspace{4pt}
+      \begin{block}{\color{purple}GNN / 神经算子}
+        {\small GraphCast，\textit{Science} 2023\\
+        多网格 GNN，ERA5 训练，90\% 超越 HRES}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ── W1 回顾 2：数据集 ────────────────────────────────────────────────
+\begin{frame}{数据集}
+  \begin{columns}[T]
+    \begin{column}{0.46\textwidth}
+      \textbf{Digital Typhoon}（主数据集）\\
+      {\small Kitamoto et al., \textit{NeurIPS 2023} Spotlight}\\[6pt]
+      \begin{tabular}{ll}
+        \toprule
+        属性 & 数值 \\
+        \midrule
+        时间跨度 & 1978--2022 \\
+        台风数量 & 1,099 \\
+        图像帧数 & 189,364 幅 \\
+        分辨率 & 512$\times$512，$\sim$5 km \\
+        时间间隔 & 1 小时 \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{0.52\textwidth}
+      \textbf{卫星全圆盘数据（备选/扩展）}\\[6pt]
+      \begin{tabular}{lll}
+        \toprule
+        数据集 & 传感器 & 时间分辨率 \\
+        \midrule
+        GOES-16/18 & ABI & 5--10 min \\
+        FY-4A/B & AGRI & 15 min \\
+        Himawari-8/9 & AHI & 10 min \\
+        \bottomrule
+      \end{tabular}
+      \vspace{6pt}
+      \begin{alertblock}{\small 格式问题}
+        {\small 三套格式不同（HDF5 / NetCDF4 / HSD 二进制）\\
+         统一数据接口层屏蔽差异}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ── W1 回顾 3：预处理系统 ────────────────────────────────────────────
+\begin{frame}{预处理pipeline}
+  \begin{columns}[T]
+    \begin{column}{0.44\textwidth}
+      {\small\ttfamily
+      \setlength{\parskip}{1pt}
+      data/\\
+      \hspace{1em}{\color{mild}raw/}\ {\color{gray}\# 原始下载}\\
+      \hspace{2em}digital\_typhoon/WP/\\[3pt]
+      \hspace{1em}{\color{accent}processed/}\ {\color{gray}\# Step 1 输出}\\
+      \hspace{2em}{\color{accent}images.zarr}\ \ {\color{gray}(N,1,H,W)}\\
+      \hspace{2em}{\color{accent}metadata.parquet}\\[3pt]
+      \hspace{1em}{\color{purple}benchmark/}\ {\color{gray}\# Step 2 输出}\\
+      \hspace{2em}typhoon\_prediction/\\
+      \hspace{3em}{\color{purple}train / val / test.parquet}\\
+      \hspace{3em}{\color{gray}config.yaml}\\
+      }
+    \end{column}
+    \begin{column}{0.54\textwidth}
+      \begin{block}{\color{mild}\small preprocess.py（Step 1）}
+        {\small 裁剪模式：台风中心 / 区域 / 全球\\
+        空间：64--256 px；时间：1--6 h\\
+        缺帧线性插值；zstd 压缩}
+      \end{block}
+      \vspace{4pt}
+      \begin{block}{\color{purple}\small make\_benchmark.py（Step 2）}
+        {\small 按年份划分 train/val/test\\
+        过滤过短序列；写 \texttt{config.yaml} 记录参数\\[4pt]
+        \texttt{pandas} 筛选 $\to$ \texttt{frame\_idx} $\to$ \texttt{zarr} 切片}
+      \end{block}
+      \vspace{4pt}
+      \begin{exampleblock}{\small 规模}
+        {\small 189,364 帧全量处理完成\\
+        压缩后 $\approx$ 30 GB（float32，256$\times$256）}
+      \end{exampleblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ── W1 回顾 4：Benchmark 设计 ────────────────────────────────────────
+\begin{frame}{Benchmark 设计}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{\color{primary}typhoon\_prediction}
+        {\small
+        \begin{tabular}{ll}
+          输入窗口 & 6 帧（6 h）\\
+          预测步长 & 最多 12 帧（12 h）\\
+        \end{tabular}\\[4pt]
+        按台风 ID 切片，不跨序列泄露\\
+        \texttt{config.yaml} 记录所有参数，一键复现
+        }
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{\color{accent}typhoon\_trajectory（新增）}
+        {\small
+        从 Himawari-8/9 S3 拉对应全圆盘帧\\
+        提取 B13（10.4 µm）亮温\\
+        降采样至 1000$\times$1000\\[4pt]
+        \begin{tabular}{ll}
+          单波段模式 & $(N,1,H,W)$\\
+          多波段模式 & $(N,10,H,W)$，B07--B16\\
+        \end{tabular}\\[4pt]
+        缺帧自动跳过；本地 HSD 缓存
+        }
+      \end{block}
+      \vspace{4pt}
+      \begin{exampleblock}{\small 数据读取}
+        {\small \texttt{zarr[frame\_idx]} + \texttt{metadata.parquet}\\
+        图像与元数据完全解耦}
+      \end{exampleblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ====================================================================
+\section{W2 进展}
+
+% ── W2 新增 1：Himawari 数据处理 ─────────────────────────────────────
+\begin{frame}{W2 · Himawari 全圆盘数据接入}
+  \begin{columns}[T]
+    \begin{column}{0.50\textwidth}
+      \textbf{数据来源}\\[4pt]
+      {\small
+      \begin{tabular}{ll}
+        \toprule
+        卫星 & Himawari-8（2015--2022）\\
+               & Himawari-9（2022--今）\\
+        S3  & \texttt{noaa-himawari8/9}（公开匿名）\\
+        格式  & HSD 二进制，10 段拼合\\
+        波段  & B13，10.4 µm，红外窗区\\
+        原始分辨率 & 5500$\times$5500，2 km/px\\
+        \bottomrule
+      \end{tabular}
+      }
+      \vspace{8pt}
+      \textbf{处理流程}\\[4pt]
+      {\small
+      \begin{enumerate}
+        \item 按 Digital Typhoon 时间戳对齐到 10 min 边界
+        \item 从 S3 下载 10 个 \texttt{.DAT.bz2} 分段
+        \item \texttt{satpy ahi\_hsd} 解析，定标为亮温（K）
+        \item $5\times5$ 块均值降采样  \textbf{1000$\times$1000}
+        \item 写入 \texttt{benchmark/typhoon\_trajectory/images.zarr}
+      \end{enumerate}
+      }
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{可视化验证}（台风梅花 202225，2022-12-11）\\[4pt]
+      \includegraphics[width=\linewidth]{../test_typhoon_trajectory.png}\\[3pt]
+      {\scriptsize
+      全圆盘 B13（10.4 µm）· 轨迹叠加 · 气压时序 · 强度等级\\
+      眼墙最冷云顶 187 K；中心气压 998 hPa；环流中心与眼墙偏移 4.7°
+      }
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ── W2 新增 2：ConvLSTM 模型结构 ─────────────────────────────────────
+\begin{frame}{W2 · ConvLSTM — 模型结构}
+
+\begin{center}
+\begin{tikzpicture}[node distance=0.38cm and 0.42cm, scale=0.92, transform shape]
+
+% ── 输入列（只保留首帧、省略号、末帧）────────────────────────────────
+\node[convbox=mild, text width=1.35cm] (in1) {帧 $t{-}5$\\{\tiny(1,256,256)}};
+\node[right=0.22cm of in1, font=\small, color=gray] (dots) {$\cdots$};
+\node[convbox=mild, text width=1.35cm, right=0.22cm of dots] (in6) {帧 $t$\\{\tiny(1,256,256)}};
+
+% 元数据
+\node[convbox=purple, text width=1.5cm, below=0.28cm of in1] (meta)
+  {元数据\\{\tiny(T,4)}\\{\tiny lat·lon·P·wind}};
+
+% 大括号标注
+\draw[decorate, decoration={brace,amplitude=4pt,raise=3pt}, color=mild, thick]
+  (in1.north west) -- (in6.north east)
+  node[midway, above=7pt, font=\scriptsize, color=mild] {$T_\text{in}=6$ 帧};
+
+% ── 空间编码 ────────────────────────────────────────────────────────
+\node[convbox=primary, text width=1.5cm, right=0.55cm of in6] (enc)
+  {空间编码\\{\tiny Conv$\times$2}\\{\tiny stride-2}\\{\tiny 1ch 256px ->32ch 64px}};
+\draw[arr] (in6.east) -- (enc.west);
+\draw[arr] (in1.east) -- ++(0.30,0) |- (enc.west);
+
+% ── ConvLSTM 栈 ─────────────────────────────────────────────────────
+\node[convbox=accent, text width=1.5cm, right=0.48cm of enc] (clstm1)
+  {ConvLSTM\\Cell 1\\{\tiny 32->64ch}};
+\node[convbox=accent, text width=1.5cm, right=0.42cm of clstm1] (clstm2)
+  {ConvLSTM\\Cell 2\\{\tiny 64->64ch}};
+\draw[arr] (enc.east)    -- (clstm1.west);
+\draw[arr] (clstm1.east) -- (clstm2.west);
+% 循环箭头：从右下角绕到左下角，形成 U 形自环
+\draw[-{Stealth[length=4pt]}, thick, color=accent!70]
+  (clstm1.south east) -- ++(0,-0.28) -| (clstm1.south west);
+\draw[-{Stealth[length=4pt]}, thick, color=accent!70]
+  (clstm2.south east) -- ++(0,-0.28) -| (clstm2.south west);
+
+% ── 两个输出头 ───────────────────────────────────────────────────────
+\node[convbox=warn, text width=1.55cm, above right=0.50cm and 0.42cm of clstm2] (dec)
+  {图像解码\\{\tiny ConvTrans$\times$2}\\{\tiny ->1ch,256px}};
+\node[convbox=purple, text width=1.55cm, below right=0.50cm and 0.42cm of clstm2] (scalar)
+  {标量 MLP\\{\tiny GAP+last\_meta}\\{\tiny 64+4->4}};
+\draw[arr] (clstm2.east) -- ++(0.20,0) |- (dec.west);
+\draw[arr] (clstm2.east) -- ++(0.20,0) |- (scalar.west);
+\draw[arr] (meta.east)   -- ++(3.90,0) |- (scalar.west);
+
+% ── 输出节点 ────────────────────────────────────────────────────────
+\node[convbox=warn,   text width=1.35cm, right=0.40cm of dec]    (out_img)
+  {$\hat{I}_{t+1}$\\{\tiny(1,256,256)}};
+\node[convbox=purple, text width=1.45cm, right=0.40cm of scalar] (out_meta)
+  {$\Delta$(lat,lon,\\P,wind)};
+\draw[arr] (dec.east)    -- (out_img.west);
+\draw[arr] (scalar.east) -- (out_meta.west);
+
+% ── 损失标注 ────────────────────────────────────────────────────────
+\node[lbl, right=0.06cm of out_img]  {$\mathcal{L}_\text{img}$};
+\node[lbl, right=0.06cm of out_meta] {$\mathcal{L}_\text{meta}$};
+\node[font=\scriptsize, color=primary, below=0.10cm of out_meta, xshift=0.55cm]
+  {$\mathcal{L}=\mathcal{L}_\text{img}+\lambda\mathcal{L}_\text{meta}$};
+
+\end{tikzpicture}
+\end{center}
+
+\vspace{-2pt}
+{\small
+\textbf{空间编码器}（时间步共享权重）：$1\!\to\!16\!\to\!32$ ch，stride-2 卷积，$256\!\to\!64$ px \quad
+\textbf{图像损失}：MSE（归一化亮温） \quad
+\textbf{标量损失}：MSE（$\Delta$ 各自量级归一化）
+}
+\end{frame}
+
+% ── W2 新增 3：训练设置与数据 ─────────────────────────────────────────
+\begin{frame}{W2 · ConvLSTM — 训练设置}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{\color{primary}数据}
+        {\small
+        \begin{tabular}{ll}
+          \toprule
+          数据集   & Digital Typhoon（WP）\\
+          Benchmark & \texttt{typhoon\_prediction}\\
+          \midrule
+          台风数量  & 27 个（当前处理批次）\\
+          滑动窗口  & 输入 $T_\text{in}=6$，预测步长 1\\
+          训练窗口  & 1,661 个\\
+          验证窗口  & 195 个\\
+          \midrule
+          图像归一化 & $(x - 250) / 30$（亮温 K）\\
+          标量归一化 & 各维度均值/方差\\
+          \bottomrule
+        \end{tabular}
+        }
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{\color{accent}训练超参数}
+        {\small
+        \begin{tabular}{ll}
+          \toprule
+          优化器  & Adam，lr $= 10^{-3}$\\
+          学习率调度 & CosineAnnealing\\
+          Batch Size  & 4\\
+          梯度裁剪 & 1.0\\
+          损失权重 & $\lambda = 10$\\
+          Checkpoint & 最优 val loss 保存\\
+          \bottomrule
+        \end{tabular}
+        \vspace{4pt}
+        \begin{tabular}{ll}
+          参数量 & 2,171,717\\
+        \end{tabular}
+        }
+      \end{block}
+      \vspace{4pt}
+      \begin{exampleblock}{\small 下一步}
+        {\small
+        \begin{itemize}
+          \item 全量 189,364 帧（已完成预处理）训练
+          \item 增加多步自回归预测评估（6/12/24 h）
+          \item 迁移至 GPU 服务器加速实验
+        \end{itemize}
+        }
+      \end{exampleblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ── W2 新增 4：Transformer 模型结构 ──────────────────────────────────
+\begin{frame}{W2 · Transformer — 时空注意力}
+
+\begin{center}
+\begin{tikzpicture}[node distance=0.36cm and 0.40cm, scale=0.90, transform shape]
+
+% ── 输入帧 ───────────────────────────────────────────────────────────
+\node[convbox=mild, text width=1.35cm] (in1) {帧 $t{-}5$\\{\tiny(1,256,256)}};
+\node[right=0.20cm of in1, font=\small, color=gray] (dots) {$\cdots$};
+\node[convbox=mild, text width=1.35cm, right=0.20cm of dots] (in6) {帧 $t$\\{\tiny(1,256,256)}};
+
+% 元数据
+\node[convbox=purple, text width=1.45cm, below=0.26cm of in1] (meta)
+  {元数据\\{\tiny(T,4)}};
+
+% 大括号
+\draw[decorate, decoration={brace,amplitude=4pt,raise=3pt}, color=mild, thick]
+  (in1.north west) -- (in6.north east)
+  node[midway, above=7pt, font=\scriptsize, color=mild] {$T_\text{in}=6$（并行处理）};
+
+% ── CNN 编码器 ────────────────────────────────────────────────────────
+\node[convbox=primary, text width=1.5cm, right=0.52cm of in6] (enc)
+  {CNN 编码\\{\tiny Conv$\times$2}\\{\tiny stride-2}\\{\tiny 256$\to$64px}};
+\draw[arr] (in6.east) -- (enc.west);
+\draw[arr] (in1.east) -- ++(0.28,0) |- (enc.west);
+
+% ── ST Block 堆叠 ─────────────────────────────────────────────────────
+\node[convbox=accent, text width=1.60cm, right=0.46cm of enc] (spattn)
+  {空间注意力\\{\tiny 8$\times$8 窗口}\\{\tiny per-frame}};
+\node[convbox=accent, text width=1.60cm, right=0.36cm of spattn] (tattn)
+  {时间注意力\\{\tiny full-seq}\\{\tiny per-pixel}};
+\draw[arr] (enc.east)    -- (spattn.west);
+\draw[arr] (spattn.east) -- (tattn.west);
+
+% × N 标注
+\node[font=\scriptsize, color=accent, below=0.08cm of spattn, xshift=0.88cm]
+  {$\times 4$ blocks + LayerNorm + FFN};
+
+% 选取最后帧
+\node[convbox=primary, text width=1.45cm, right=0.44cm of tattn] (last)
+  {取末帧\\{\tiny $h_T$}\\{\tiny(B,64,64,64)}};
+\draw[arr] (tattn.east) -- (last.west);
+
+% ── 两个输出头 ────────────────────────────────────────────────────────
+\node[convbox=warn, text width=1.55cm, above right=0.48cm and 0.40cm of last] (dec)
+  {图像解码\\{\tiny ConvTrans$\times$2}\\{\tiny $\to$1ch,$\to$256px}};
+\node[convbox=purple, text width=1.55cm, below right=0.48cm and 0.40cm of last] (scalar)
+  {标量 MLP\\{\tiny GAP+meta}\\{\tiny $\to$4}};
+\draw[arr] (last.east) -- ++(0.18,0) |- (dec.west);
+\draw[arr] (last.east) -- ++(0.18,0) |- (scalar.west);
+\draw[arr] (meta.east) -- ++(4.20,0) |- (scalar.west);
+
+
+\end{tikzpicture}
+\end{center}
+
+\vspace{-2pt}
+{\small
+\textbf{空间注意力}：$64{\times}64$ 特征图分为 $8{\times}8$ 窗口,窗口内MHA\\
+\textbf{时间注意力}：每个位置跨 $T$ 步全序列 MHA，直接建模时序依赖\\
+参考：EF Sat2Rad (AMS AIES 2024) / Earthformer (NeurIPS 2022)
+}
+\end{frame}
+
+\end{document}

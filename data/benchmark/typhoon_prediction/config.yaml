@@ -1,0 +1,17 @@
+dataset: digital_typhoon
+preset: typhoon_prediction
+description: 'Typhoon-ID stratified-by-year random split on Western Pacific typhoon
+  sequences. Within each calendar year typhoons are randomly assigned to train/val/test,
+  so all three splits cover the full range of years and months. Input: 6 frames (6
+  h), Predict: up to 12 frames (12 h).'
+processed_dir: /Volumes/T7/projects/2026Summer-infrared/data/processed/digital_typhoon
+params:
+  input_frames: 6
+  predict_frames: 12
+  val_ratio: 0.15
+  test_ratio: 0.15
+  seed: 42
+split_sizes:
+  train: 134723
+  val: 27822
+  test: 26767

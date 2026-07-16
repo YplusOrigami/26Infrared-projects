@@ -1,0 +1,55 @@
+# ── Large data ───────────────────────────────────────────────────────────────
+data/raw/
+data/processed/
+data/cache/
+
+# Benchmark parquet files are lightweight and committed;
+# the zarr image store and raw typhoon sequences are not.
+
+# ── Model checkpoints ─────────────────────────────────────────────────────────
+models/checkpoints/
+
+# ── Training logs ─────────────────────────────────────────────────────────────
+logs/
+
+# ── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+.venv/
+venv/
+env/
+.env
+
+# ── Jupyter ───────────────────────────────────────────────────────────────────
+.ipynb_checkpoints/
+*.ipynb
+
+# ── LaTeX build artefacts ─────────────────────────────────────────────────────
+*.aux
+*.log
+*.nav
+*.out
+*.snm
+*.synctex.gz
+*.toc
+*.fls
+*.fdb_latexmk
+
+# ── macOS ─────────────────────────────────────────────────────────────────────
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# ── Claude Code internal state ────────────────────────────────────────────────
+.claude/
+
+# ── Python version pin (local-only) ───────────────────────────────────────────
+.python-version

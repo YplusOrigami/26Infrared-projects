@@ -1,0 +1,326 @@
+\documentclass[aspectratio=169, 10pt]{beamer}
+
+% ---- Theme ----
+\usetheme{metropolis}
+\metroset{block=fill}
+\setbeamertemplate{frame numbering}[fraction]
+
+% ---- Fonts ----
+\usepackage{fontspec}
+\usepackage{xeCJK}
+\setCJKmainfont{PingFang SC}
+\setCJKsansfont{PingFang SC}
+\setmainfont{Helvetica Neue}
+\setsansfont{Helvetica Neue}
+
+% ---- Packages ----
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric}
+\usepackage{xcolor}
+\usepackage{amsmath}
+
+% ---- Colors ----
+\definecolor{primary}{HTML}{2E4057}
+\definecolor{accent}{HTML}{048A81}
+\definecolor{warn}{HTML}{D64045}
+\definecolor{mild}{HTML}{E07A2F}
+\definecolor{light}{HTML}{EDF2F4}
+\definecolor{purple}{HTML}{6B4E9B}
+
+\setbeamercolor{frametitle}{bg=primary, fg=white}
+\setbeamercolor{progress bar}{fg=accent}
+\setbeamercolor{alerted text}{fg=warn}
+\setbeamercolor{example text}{fg=accent}
+
+% ---- Metadata ----
+\title{遥感多波段长时序预测}
+\subtitle{第一周进度汇报}
+\date{2026年7月}
+
+% ====================================================================
+\begin{document}
+
+\maketitle
+
+\begin{frame}{目录}
+  \tableofcontents[hideallsubsections]
+\end{frame}
+
+% ====================================================================
+\section{技术路线调研}
+
+\begin{frame}{模型}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{\color{warn}ConvLSTM — 确定性递归基线}
+        {\small
+        Shi et al., \textit{NeurIPS 2015}\\[4pt]
+        LSTM + 卷积，同时捕捉时序动态和空间结构\\[4pt]
+        \textbf{已知瓶颈}：MSE 损失导致长时预测图像模糊\\[4pt]
+        }
+      \end{block}
+      \vspace{4pt}
+      \begin{block}{\color{mild}Transformer — 时序建模}
+        {\small
+        EF Sat2Rad，\textit{AMS AIES}（arxiv 2310.19515）\\[4pt]
+        预测 2h 雷达 VIL\\
+        退化更慢，长程时序依赖更强
+        }
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{\color{accent}扩散模型 — 生成式临近预报}
+        {\small
+        \textbf{DDMS}（arxiv 2404.10512）\\[4pt]
+        首个实现 \textbf{4 小时提前量}的深度学习\\
+        强对流临近预报，基于 FY-4A 亮温数据\\
+        超越此前 AI 方法和数值天气预报
+        }
+      \end{block}
+      \vspace{4pt}
+      \begin{block}{\color{purple}GNN / 神经算子}
+        {\small
+        \textbf{GraphCast}，\textit{Science} 2023\\[4pt]
+        编码-处理-解码多网格 GNN，ERA5 训练\\
+        2760 个变量$\times$提前量组合中\\
+        \textbf{90\%} 超越 ECMWF HRES
+        }
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+
+% ====================================================================
+\section{数据集}
+
+\begin{frame}{Digital Typhoon}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{Kitamoto et al., \textit{NeurIPS 2023} Spotlight}\\
+      {\small arxiv 2311.02665}\\[8pt]
+      \begin{tabular}{ll}
+        \toprule
+        属性 & 数值 \\
+        \midrule
+        时间跨度 & 1978--2022（44 季） \\
+        台风数量 & 1,099（V1） \\
+        图像帧数 & 189,364 幅 \\
+        空间分辨率 & $\sim$5 km \\
+        时间分辨率 & 1 小时 \\
+        区域 & 西北太平洋 \\
+        大小 & $\sim$50 GB \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{选用理由}\\[6pt]
+      {\small
+      \begin{itemize}
+        \item 数据量适中（50 GB），可本地存储
+        \item 已裁剪为台风中心图块，无需处理大范围投影
+        \item 亮温经过定标
+        \item Hugging Face 直接下载
+        \item 包含 3 个标准 benchmark 任务可对标
+      \end{itemize}
+      }
+      \vspace{6pt}
+      \begin{exampleblock}{获取方式}
+        {\small \texttt{torchgeo/digital\_typhoon}\\
+        Hugging Face Dataset Hub}
+      \end{exampleblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{数据集}
+  \begin{center}
+  \begin{tabular}{lllp{4.5cm}}
+    \toprule
+    数据集 & 传感器 & 时间分辨率 & 访问方式 \\
+    \midrule
+    GOES-16/18 & ABI（16波段） & 5--10 min & AWS Open Data，流式读取 \\
+    FY-4A/B & AGRI（14波段） & 15 min（全圆盘） & - \\
+    Himawari-8/9 & AHI（16波段） & 10 min & - \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \vspace{6pt}
+  \begin{alertblock}{数据格式差异问题}
+    {\small 三套数据格式不同（NetCDF4 / HDF5 / 二进制），定标方式不同，空间分辨率不同。\\
+    解决方案：设计统一数据接口层，对模型屏蔽数据来源差异。}
+  \end{alertblock}
+\end{frame}
+
+% ====================================================================
+\section{工作计划}
+
+\begin{frame}{整体计划}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{\color{primary}P1 — 数据与基准建设}
+        {\small
+        \textbf{目标}：构建长时预测 Benchmark 配置\\[4pt]
+        \begin{itemize}
+          \item 实现统一数据接口层（抽象基类）
+          \item 先接入 Digital Typhoon 验证接口
+          \item 定义输入窗口、预测步长、评估指标
+          \item Benchmark YAML 配置，支持一键复现
+        \end{itemize}
+        }
+        \textbf{产出}：{\small 数据加载器 + Benchmark 配置文件}
+      \end{block}
+      \vspace{4pt}
+      \begin{block}{\color{primary}P2 — 基线模型对比}
+        {\small
+        \begin{itemize}
+          \item ConvLSTM、Transformer（EF Sat2Rad）、扩散模型接入统一接口
+        \end{itemize}
+        }
+        \textbf{产出}：{\small 2--3 个模型对比结果}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{\color{accent}P3 — LLM Agent 框架}
+        {\small
+        \textbf{目标}：实验调度 Agent 原型\\[4pt]
+        \begin{itemize}
+          \item 接收自然语言任务描述
+          \item 自动生成实验配置（YAML）
+          \item 调用训练/评估脚本，归档结果
+          \item 生成比较报告，记录实验日志
+        \end{itemize}
+        技术栈：API + Tool Use，Gradio 前端，LangChain Agent 后端
+        }
+        \textbf{产出}：{\small Agent 脚本 + 实验日志}
+      \end{block}
+      \vspace{4pt}
+      \begin{block}{\color{accent}P4 — 可视化与案例分析}
+        {\small
+        \begin{itemize}
+          \item 预测序列可视化前端
+          \item 台风/强对流案例报告
+          \item 误差增长、提前量、不确定性分析
+        \end{itemize}
+        }
+        \textbf{产出}：{\small 案例报告 + 汇报材料}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ====================================================================
+\section{W1 进度}
+
+\begin{frame}{第一周完成情况}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{\color{accent}数据获取}
+        {\small
+        \begin{itemize}
+          \item 下载 Digital Typhoon 数据集（V1，$\sim$50 GB）
+          \item 数据格式：逐帧 \texttt{.h5}（512$\times$512）+ \texttt{aux\_data.csv}
+        \end{itemize}
+        }
+      \end{block}
+      \vspace{4pt}
+      \begin{block}{\color{accent}数据预处理系统}
+        {\small
+        \begin{itemize}
+          \item 统一输出格式：\textbf{Zarr}（图像数组）+ \textbf{Parquet}（元数据索引）
+          \item 三种裁剪模式（CLI 参数切换）：\\
+                台风中心裁剪 / 大陆海洋分块 / 全球视野
+          \item 空间分辨率预设：64 / 128 / 256 / native
+          \item 时间分辨率预设：1h / 3h / 6h（插值/均值）
+        \end{itemize}
+        }
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{\color{primary}Benchmark 数据流}
+        {\small
+        \begin{enumerate}
+          \item 用 pandas 查询 parquet\\
+                （按年份 / 台风 ID / 强度等级筛选）
+          \item 得到 \texttt{frame\_idx} 列表
+          \item 用下标对 zarr 切片取图像
+        \end{enumerate}
+        图像与元数据完全分离，过滤不需要动大文件
+        }
+      \end{block}
+      \vspace{4pt}
+      \begin{exampleblock}{下周目标（P2）}
+        {\small
+        \begin{itemize}
+          \item 更多数据集
+          \item ConvLSTM 基线实现与训练
+          \item Earthformer 预训练权重微调
+        \end{itemize}
+        }
+      \end{exampleblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{数据预处理系统}
+  \begin{columns}[T]
+
+    % ── 左列：目录结构 ──────────────────────────────
+    \begin{column}{0.44\textwidth}
+      {\small\ttfamily
+      \setlength{\parskip}{1pt}
+      data/\\
+      \hspace{1em}{\color{mild}raw/}\hspace{2.2em}{\color{gray}\# 原始下载}\\
+      \hspace{2em}digital\_typhoon/\\
+      \hspace{3em}WP/image/*.h5\\
+      \hspace{3em}aux\_data.csv\\[4pt]
+      \hspace{1em}{\color{accent}processed/}\hspace{0.6em}{\color{gray}\# preprocess输出}\\
+      \hspace{2em}digital\_typhoon/\\
+      \hspace{3em}{\color{accent}images.zarr/}\\
+      \hspace{3em}{\color{accent}metadata.parquet}\\
+      \hspace{3.8em}{\color{gray}frame\_idx · 时间 · 坐标}\\
+      \hspace{3.8em}{\color{gray}气压 · 风速 · 等级}\\[4pt]
+      \hspace{1em}{\color{purple}benchmark/}\hspace{0.4em}{\color{gray}\# benchmark构建}\\
+      \hspace{2em}typhoon\_prediction/\\
+      \hspace{3em}{\color{purple}train.parquet}\\
+      \hspace{3em}{\color{purple}val.parquet}\\
+      \hspace{3em}{\color{purple}test.parquet}\\
+      \hspace{3em}{\color{gray}config.yaml}\\
+      }
+    \end{column}
+
+    % ── 右列：流程说明 ─────────────────────────────
+    \begin{column}{0.54\textwidth}
+
+      \begin{block}{\color{mild}\quad preprocess.py}
+        {\small
+        \textbf{输入}：原始 \texttt{.h5} + \texttt{aux\_data.csv}\\[3pt]
+        \textbf{处理}：
+        \begin{itemize}
+          \item 裁剪：台风中心 / 区域分块 / 全球
+          \item 重采样：空间 64–256 px，时间 1–6 h
+          \item 缺帧线性插值；跨数据集统一格式
+        \end{itemize}
+        \textbf{输出}：\texttt{images.zarr}（压缩图像数组）\\
+        \hspace{4em}\texttt{metadata.parquet}（元数据索引）
+        }
+      \end{block}
+
+
+
+      \begin{block}{\color{purple}\quad make\_benchmark.py}
+        {\small
+        \textbf{输入}：\texttt{metadata.parquet}\\[3pt]
+        \textbf{处理}：按年份划分，过滤过短序列\\
+        \textbf{输出}：\texttt{train/val/test.parquet}（帧索引）\\[3pt]
+        pandas 筛选 $\to$ \texttt{frame\_idx} $\to$ zarr 切片
+        }
+      \end{block}
+
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\end{document}

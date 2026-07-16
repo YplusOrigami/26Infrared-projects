@@ -1,0 +1,574 @@
+\documentclass[aspectratio=169, 10pt]{beamer}
+
+% ---- Theme ----
+\usetheme{metropolis}
+\usecolortheme{default}
+\setbeamertemplate{frame numbering}[fraction]
+\metroset{block=fill}
+
+% ---- Fonts & Encoding ----
+\usepackage{fontspec}
+\usepackage{xeCJK}
+\setCJKmainfont{PingFang SC}
+\setCJKsansfont{PingFang SC}
+\setmainfont{Helvetica Neue}
+\setsansfont{Helvetica Neue}
+
+% ---- Packages ----
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, fit, backgrounds}
+\usepackage{xcolor}
+\usepackage{amsmath}
+
+% ---- Colors ----
+\definecolor{primary}{HTML}{2E4057}
+\definecolor{accent}{HTML}{048A81}
+\definecolor{warn}{HTML}{D64045}
+\definecolor{mild}{HTML}{F4A259}
+\definecolor{light}{HTML}{EDF2F4}
+
+\setbeamercolor{frametitle}{bg=primary, fg=white}
+\setbeamercolor{progress bar}{fg=accent}
+\setbeamercolor{alerted text}{fg=warn}
+\setbeamercolor{example text}{fg=accent}
+
+% ---- Metadata ----
+\title{遥感多波段长时序观测的长期预测初探}
+\subtitle{文献综述 \& 暑期课题计划}
+\author{红外遥感观测小组}
+\date{2026年7月}
+\institute{模型广场 · 长时序预测 × LLM Agent 工程调度}
+
+% ====================================================================
+\begin{document}
+
+\maketitle
+
+% ---- Outline ----
+\begin{frame}{目录}
+  \setbeamertemplate{section in toc}[sections numbered]
+  \tableofcontents[hideallsubsections]
+\end{frame}
+
+% ====================================================================
+\section{课题定位}
+
+\begin{frame}{课题定位：三层结构}
+  \begin{columns}[T]
+    \begin{column}{0.32\textwidth}
+      \begin{block}{数据底座}
+        多波段长时序卫星数据\\
+        的\textbf{任务化组织}\\[4pt]
+        {\small 输入窗口 / 预测步长 /\\
+        波段组合 / 缺测策略}
+      \end{block}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \begin{block}{模型广场}
+        多模型\textbf{统一实验接口}\\
+        对比评测\\[4pt]
+        {\small ConvLSTM / Transformer /\\
+        扩散模型 / 神经算子}
+      \end{block}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \begin{block}{预警案例}
+        台风云系 / 强对流 /\\
+        热异常\textbf{长时预测}\\[4pt]
+        {\small 提前量 · 误差增长 ·\\
+        不确定性分析}
+      \end{block}
+    \end{column}
+  \end{columns}
+
+  \vspace{8pt}
+  \begin{alertblock}{LLM Agent 调度层（贯穿全局）}
+    自动检索数据 $\rightarrow$ 生成配置 $\rightarrow$ 调用脚本 $\rightarrow$ 归档结果 $\rightarrow$ 生成报告
+  \end{alertblock}
+\end{frame}
+
+% ====================================================================
+\section{文献综述}
+
+\begin{frame}{模型格局：三个主流方向}
+  \begin{columns}[T]
+    \begin{column}{0.32\textwidth}
+      \textbf{\color{warn}ConvLSTM（递归基线）}\\[4pt]
+      {\small
+      \begin{itemize}
+        \item 经典时空预测架构
+        \item \textbf{已知瓶颈}：MSE 训练\\导致长时预测图像模糊
+        \item Digital Typhoon上:\\
+          $t{=}1$: RMSE $10.24$ hPa\\
+          $t{=}12$: RMSE $14.69$ hPa\\ {\tiny (NeurIPS 2023)}
+      \end{itemize}
+      }
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \textbf{\color{mild}Transformer（时序建模）}\\[4pt]
+      {\small
+      \begin{itemize}
+        \item Earthformer / EF Sat2Rad
+        \item 仅用卫星 IR + 闪电\\预测 2h 雷达 VIL
+        \item 所有 FSS 阈值 \&\\提前量均优于 U-Net\\ {\tiny (AMS AIES, 同行评审)}
+      \end{itemize}
+      }
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \textbf{\color{accent}扩散模型（SOTA）}\\[4pt]
+      {\small
+      \begin{itemize}
+        \item CorrDiff (GOES-16 IR)
+        \item 比 U-Net 低 $\sim$2 K RMSE
+        \item \textbf{能捕捉对流触发}\\（MSE 模型做不到）
+        \item 天然支持集合预测\\ {\tiny (arXiv 2505.10432)}
+      \end{itemize}
+      }
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{扩散模型：从临近预报到全球预报}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{FY-4A 强对流（4小时）}\\[4pt]
+      {\small
+      \textbf{DDMS}（arxiv 2404.10512）：\\
+      首个实现 \textbf{4 小时}提前量的深度学习\\
+      强对流临近预报，超越 NWP 模型\\[6pt]
+      \textbf{SATcast}（级联扩散）：\\
+      融合 FuXi 物理场作为多模态输入\\
+      物理信息 $+$ 生成式建模
+      }
+      \vspace{8pt}
+
+      \textbf{MSG-SEVIRI（Scientific Reports 2026）}\\[4pt]
+      {\small
+      3D U-Net 扩散模型 vs. ConvLSTM\\
+      在 CRMSE / Pearson 相关上\\
+      \textbf{多数提前量}均优于所有基线
+      }
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{GenCast：全球中期集合预报}\\[4pt]
+      {\small
+      \begin{itemize}
+        \item Google DeepMind，\textit{Nature} 2024
+        \item ERA5 训练，0.25° 分辨率，15天预报
+        \item 84 个变量，12小时间隔
+        \item \textbf{97.2\%} 评估目标优于 ECMWF ENS\\（CRPS 指标）
+      \end{itemize}
+      \vspace{4pt}
+      \begin{exampleblock}{}
+        {\small 证明扩散集合生成从 patch 临近预报\\
+        可扩展至全球中期预报}
+      \end{exampleblock}
+      }
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{FY-4A 应用案例与台风预测}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{两阶段流水线（Remote Sensing 2023）}\\[4pt]
+      \begin{tikzpicture}[
+        node distance=0.35cm,
+        box/.style={draw, rounded corners, fill=light, minimum width=2.5cm,
+                    minimum height=0.55cm, font=\small, align=center},
+        arrow/.style={-{Stealth}, thick, color=accent}
+      ]
+        \node[box] (A) {5帧 FY-4A 云图\\{\tiny 30分钟间隔}};
+        \node[box, below=of A] (B) {ARRU-Net\\{\tiny 图像预测}};
+        \node[box, below=of B] (C) {未来5帧\\{\tiny 2.5小时}};
+        \node[box, below=of C] (D) {强对流识别};
+        \draw[arrow] (A)--(B);
+        \draw[arrow] (B)--(C);
+        \draw[arrow] (C)--(D);
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{台风云图双分支预测（Atmosphere 2025）}\\[4pt]
+      {\small
+      \textbf{FusionTyphoonPredictor}\\
+      \begin{itemize}
+        \item Global Fusion Module：大核注意力\\
+              $+$ 多尺度卷积
+        \item ST Recurrent Refiner：时序一致性
+        \item SSIM / MAE / MSE 均优于基线
+        \item 短时预测优势更明显
+      \end{itemize}
+      }
+      \vspace{6pt}
+      \textbf{CDDPM 台风大气变量估计（arXiv 2409.07961）}\\[4pt]
+      {\small
+      比 CNN 基线改善 \textbf{11.1\%} RMSE\\
+      主要增益来自 2m 温度（$\sim$46\%）
+      }
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Benchmark 数据集}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{Digital Typhoon（NeurIPS 2023 Spotlight）}
+      \vspace{4pt}
+
+      \begin{tabular}{ll}
+        \toprule
+        属性 & 数值 \\
+        \midrule
+        时间跨度 & 1978--2022（44季） \\
+        台风数量 & 1,099（V1） \\
+        图像帧数 & 189,364 幅 \\
+        空间分辨率 & $\sim$5 km \\
+        时间分辨率 & 1小时 \\
+        区域 & 西北太平洋 \\
+        \bottomrule
+      \end{tabular}
+      \vspace{4pt}
+      {\small 现存时间跨度最长的台风卫星图像数据集\\
+      Hugging Face 可直接下载}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{PredBench（arXiv 2407.08418）}\\[4pt]
+      {\small
+      12 种方法 $\times$ 15 数据集 $\times$ 5 领域\\[4pt]
+      \textit{递归类}（7种）：\\
+      ConvLSTM, E3D-LSTM, PredRNN v1/v2/++, MAU, PhyDNet\\[4pt]
+      \textit{非递归类}（5种）：\\
+      SimVP v1/v2, TAU, Earthformer, MCVD（扩散）\\[6pt]
+      }
+      \textbf{其他数据源}\\[4pt]
+      {\small
+      \begin{tabular}{ll}
+        GOES-16/18 & AWS 免费开放 \\
+        FY-4A/B    & 国家卫星气象中心 \\
+        Himawari-8 & JAXA/JMA \\
+      \end{tabular}
+      }
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{LLM Agent 辅助实验管理——邻近领域参考}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{exampleblock}{TianJi（arXiv 2603.27738）}
+        {\small 首个自主驱动 WRF 数值模型验证\\
+        物理机制的 LLM 多 Agent 系统\\
+        无需人工干预，55--130分钟/次实验\\
+        164--180次 API 调用}
+      \end{exampleblock}
+      \vspace{4pt}
+      \begin{exampleblock}{AgentHPO（ICML 2025）}
+        {\small LLM Agent 超参数优化\\
+        12个ML任务上匹敌人类专家\\
+        Trial 数少于传统 AutoML}
+      \end{exampleblock}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{exampleblock}{Earth-Agent（arXiv 2509.23141）}
+        {\small 首个统一 RGB + 多光谱遥感数据\\
+        的 MCP 工具生态 Agent 框架\\
+        支持跨模态时空推理}
+      \end{exampleblock}
+      \vspace{4pt}
+      \begin{alertblock}{研究缺口（本课题创新点）}
+        {\small \textbf{尚无已发表工作}将 LLM Agent\\
+        直接应用于遥感长时序预测\\
+        实验的端到端自动化管理}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ====================================================================
+\section{课题计划}
+
+\begin{frame}{整体框架：统一实验接口 + Agent 调度}
+  \begin{center}
+  \begin{tikzpicture}[
+    node distance=0.5cm and 0.6cm,
+    box/.style={draw, rounded corners=3pt, fill=light, minimum width=2.4cm,
+                minimum height=0.7cm, font=\small, align=center},
+    agent/.style={draw, rounded corners=6pt, fill=accent!20, draw=accent,
+                  thick, minimum width=5cm, minimum height=0.8cm,
+                  font=\small\bfseries, align=center},
+    arrow/.style={-{Stealth[length=4pt]}, thick}
+  ]
+    % Data
+    \node[box] (fy4) {FY-4A};
+    \node[box, right=of fy4] (goes) {GOES-16};
+    \node[box, right=of goes] (dt) {Digital Typhoon};
+
+    % Agent
+    \node[agent, below=0.6cm of goes] (agent) {LLM Agent（调度层）\\
+      {\normalfont\small 检索数据 · 生成配置 · 调用脚本 · 归档报告}};
+
+    % Models
+    \node[box, below left=0.6cm and 0.8cm of agent] (m1) {ConvLSTM};
+    \node[box, below=0.6cm of agent] (m2) {Earthformer};
+    \node[box, below right=0.6cm and 0.8cm of agent] (m3) {CorrDiff};
+
+    % Eval
+    \node[box, below=0.5cm of m2, minimum width=5cm] (eval)
+      {统一评估：RMSE / SSIM / FSS / CRPS};
+
+    % Case
+    \node[box, below=0.4cm of eval, minimum width=5cm, fill=accent!10] (case)
+      {预警案例报告（台风 / 强对流）};
+
+    % Arrows
+    \draw[arrow] (fy4.south) -- (agent.north west);
+    \draw[arrow] (goes.south) -- (agent.north);
+    \draw[arrow] (dt.south) -- (agent.north east);
+    \draw[arrow] (agent.south west) -- (m1.north);
+    \draw[arrow] (agent.south) -- (m2.north);
+    \draw[arrow] (agent.south east) -- (m3.north);
+    \draw[arrow] (m1.south) -- (eval.north west);
+    \draw[arrow] (m2.south) -- (eval.north);
+    \draw[arrow] (m3.south) -- (eval.north east);
+    \draw[arrow] (eval) -- (case);
+  \end{tikzpicture}
+  \end{center}
+\end{frame}
+
+\begin{frame}{四周工作计划}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{\color{primary}第1周：数据与基准建设}
+        {\small
+        \begin{itemize}
+          \item FY-4A / GOES-16 / Digital Typhoon\\数据下载与预处理
+          \item 统一 Benchmark 配置（YAML）\\输入窗口 / 预测步长 / 数据集划分
+          \item 环境搭建，验证数据 pipeline
+        \end{itemize}
+        }
+        \textbf{产出}：{\small Benchmark 配置文件 + 数据加载脚本}
+      \end{block}
+      \vspace{4pt}
+      \begin{block}{\color{primary}第2周：基线模型实现}
+        {\small
+        \begin{itemize}
+          \item ConvLSTM 基线：实现、训练、评估
+          \item Earthformer / EF Sat2Rad 接入
+          \item 统一评估脚本（RMSE/SSIM/FSS/CRPS）
+        \end{itemize}
+        }
+        \textbf{产出}：{\small 2个模型对比结果表}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{\color{accent}第3周：CorrDiff + Agent 原型}
+        {\small
+        \begin{itemize}
+          \item CorrDiff 扩散模型接入统一接口
+          \item LLM Agent 调度脚本原型\\（配置生成 $\to$ 调用 $\to$ 归档 $\to$ 报告）
+          \item 确定预警案例数据
+        \end{itemize}
+        }
+        \textbf{产出}：{\small 3模型对比 + Agent 脚本}
+      \end{block}
+      \vspace{4pt}
+      \begin{block}{\color{accent}第4周：案例分析与汇报}
+        {\small
+        \begin{itemize}
+          \item 台风/强对流案例：预测序列可视化
+          \item 误差增长曲线 \& 提前量分析
+          \item 不确定性评估（扩散集合 spread）
+          \item 整合报告，准备汇报
+        \end{itemize}
+        }
+        \textbf{产出}：{\small 案例报告 + 最终汇报}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{三个基线模型选型}
+  \begin{columns}[T]
+    \begin{column}{0.32\textwidth}
+      \begin{block}{ConvLSTM}
+        \textbf{类型}：确定性递归\\[4pt]
+        \textbf{选用理由}\\
+        {\small 经典基线，易复现；\\
+        性能上限明确，提供\\
+        退化曲线对照}\\[4pt]
+        \textbf{已知问题}\\
+        {\small RMSE: $10.24 \to 14.69$ hPa\\
+        （$t{=}1 \to t{=}12$）\\
+        图像模糊加剧}
+      \end{block}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \begin{block}{Earthformer}
+        \textbf{类型}：Transformer\\[4pt]
+        \textbf{选用理由}\\
+        {\small 所有 FSS 阈值 \&\\
+        提前量均优于 U-Net；\\
+        时序长程依赖强；\\
+        同行评审（AMS AIES）}\\[4pt]
+        \textbf{波段}\\
+        {\small ABI C09（水汽）+\\
+        C13（IR窗区）}
+      \end{block}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \begin{block}{CorrDiff}
+        \textbf{类型}：生成式扩散\\[4pt]
+        \textbf{选用理由}\\
+        {\small 比 U-Net 低 $\sim$2 K RMSE；\\
+        能捕捉\textbf{对流触发}\\
+        （MSE模型无法实现）；\\
+        天然集合预测}\\[4pt]
+        \textbf{局限}\\
+        {\small 推理较慢；\\
+        先从小 patch 验证}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{LLM Agent 设计原型}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{功能模块}\\[6pt]
+      \begin{tikzpicture}[
+        box/.style={draw, rounded corners, fill=light, minimum width=4cm,
+                    minimum height=0.55cm, font=\small, align=left,
+                    inner sep=5pt},
+        arrow/.style={-{Stealth[length=3pt]}, thick, color=accent},
+        node distance=0.28cm
+      ]
+        \node[box] (a) {(1) 接收自然语言任务描述};
+        \node[box, below=of a] (b) {(2) 检索数据版本 / 选择模型};
+        \node[box, below=of b] (c) {(3) 生成实验配置（YAML）};
+        \node[box, below=of c] (d) {(4) 调用训练 / 评估脚本};
+        \node[box, below=of d] (e) {(5) 读取指标，生成比较报告};
+        \node[box, below=of e] (f) {(6) 记录日志 + 错误诊断};
+        \draw[arrow] (a)--(b);
+        \draw[arrow] (b)--(c);
+        \draw[arrow] (c)--(d);
+        \draw[arrow] (d)--(e);
+        \draw[arrow] (e)--(f);
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{技术栈}\\[6pt]
+      {\small
+      \begin{tabular}{ll}
+        \toprule
+        模块 & 实现 \\
+        \midrule
+        Agent 框架 & Claude API + Tool Use \\
+        长期记忆 & JSON / Markdown 实验日志 \\
+        任务执行 & Python subprocess \\
+        界面（可选）& Gradio / Streamlit \\
+        \bottomrule
+      \end{tabular}
+      }\\[8pt]
+      \textbf{Agent 的价值定位}\\[4pt]
+      {\small
+      不替代数值计算，而是协助：\\
+      数据索引 · 实验配置 · 日志总结\\
+      使平台具备\textbf{"观测即服务"}能力
+      }
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{预警案例：评估框架}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{案例 A：台风云系演化}\\[4pt]
+      {\small
+      \begin{itemize}
+        \item 数据：Digital Typhoon（2019--2022\\
+              西太台风，如利奇马、烟花）
+        \item 任务：6--12小时云系演化 + 气压
+        \item 核心指标：RMSE 增长曲线；\\
+              提前捕捉强化时机的能力
+      \end{itemize}
+      }
+      \vspace{6pt}
+      \textbf{案例 B：强对流云团发展}\\[4pt]
+      {\small
+      \begin{itemize}
+        \item 数据：FY-4A 多波段（华南/长三角）
+        \item 任务：2.5小时强对流云区扩展
+        \item 核心指标：FSS；\\
+              对流触发提前量（分钟）
+      \end{itemize}
+      }
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{报告框架}\\[6pt]
+      \begin{enumerate}
+        \small
+        \item 事件背景与数据说明
+        \item 预测序列可视化\\
+              {\footnotesize （真值 vs 各模型，逐帧对比）}
+        \item 误差增长曲线\\
+              {\footnotesize （RMSE / MAE vs 预测步长）}
+        \item 提前量分析\\
+              {\footnotesize （模型提前多少步捕捉到关键特征）}
+        \item 不确定性分析\\
+              {\footnotesize （扩散集合 spread 与 CRPS）}
+        \item 三模型横向对比结论
+      \end{enumerate}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ====================================================================
+\section{可交付成果}
+
+\begin{frame}{可交付成果}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{exampleblock}{(1) Benchmark 配置文件}
+        YAML + README\\
+        {\small 输入窗口 / 步长 / 数据集划分\\
+        支持一键复现}
+      \end{exampleblock}
+      \vspace{4pt}
+      \begin{exampleblock}{(2) 2--3个基线模型对比}
+        Python 代码 + CSV\\
+        {\small ConvLSTM / Earthformer / CorrDiff\\
+        RMSE / SSIM / FSS / CRPS 完整比较}
+      \end{exampleblock}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{exampleblock}{(3) LLM Agent 实验管理原型}
+        Python 脚本 + 实验日志\\
+        {\small 自然语言驱动的实验调度\\
+        "观测即服务"能力验证}
+      \end{exampleblock}
+      \vspace{4pt}
+      \begin{exampleblock}{(4) 预警案例报告}
+        Markdown / PDF\\
+        {\small 预测序列 · 误差增长 · 提前量\\
+        不确定性分析}
+      \end{exampleblock}
+      \vspace{4pt}
+      \begin{alertblock}{研究创新点}
+        {\small LLM Agent 辅助遥感长时序预测\\
+        实验管理：\textbf{尚无已发表同类工作}}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---- Final ----
+\begin{frame}[standout]
+  谢谢！\\[8pt]
+  {\normalsize 红外遥感观测小组 · 2026年暑期}
+\end{frame}
+
+\end{document}
