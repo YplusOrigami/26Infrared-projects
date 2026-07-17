@@ -1,0 +1,2 @@
+
+shot2: LR_CLSTM=5e-4 LR_TF=5e-4 LAM=1 SKIP_DEPS=1

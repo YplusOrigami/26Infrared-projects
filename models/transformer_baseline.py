@@ -49,6 +49,8 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
+import time
+
 import numpy as np
 import pandas as pd
 import torch
@@ -56,6 +58,21 @@ import torch.nn as nn
 import torch.nn.functional as F
 import yaml
 from torch.utils.data import DataLoader, Dataset
+
+try:
+    from tqdm import tqdm as _tqdm
+    def _pbar(iterable, **kw):
+        return _tqdm(iterable, **kw)
+except ImportError:
+    def _pbar(iterable, **kw):
+        return iterable
+
+
+def _fmt_duration(seconds: float) -> str:
+    seconds = int(seconds)
+    h, rem = divmod(seconds, 3600)
+    m, s   = divmod(rem, 60)
+    return f"{h}h{m:02d}m{s:02d}s" if h else f"{m}m{s:02d}s"
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -457,14 +474,17 @@ def run_epoch(
     optimiser: torch.optim.Optimizer | None,
     device: torch.device,
     lam: float,
+    desc: str = "",
 ) -> dict[str, float]:
     training = optimiser is not None
     model.train(training)
     mse = nn.MSELoss()
     tot = img_tot = meta_tot = 0.0
 
+    pbar = _pbar(loader, desc=desc, leave=False,
+                 bar_format="{l_bar}{bar:24}{r_bar}")
     with torch.set_grad_enabled(training):
-        for batch in loader:
+        for batch in pbar:
             imgs_in    = batch.images_in.to(device)
             meta_in    = batch.meta_in.to(device)
             img_tgt    = batch.image_tgt.to(device)
@@ -480,12 +500,21 @@ def run_epoch(
                 optimiser.zero_grad()
                 loss.backward()
                 nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-                optimiser.step()
+                # Skip update if loss has exploded (protects weights from corruption)
+                if not (torch.isfinite(loss) and loss.item() < 1e6):
+                    optimiser.zero_grad()
+                else:
+                    optimiser.step()
 
             n = imgs_in.size(0)
-            tot      += loss.item() * n
-            img_tot  += l_img.item() * n
-            meta_tot += l_meta.item() * n
+            # Only accumulate non-exploded losses to keep epoch stats meaningful
+            if torch.isfinite(loss) and loss.item() < 1e6:
+                tot      += loss.item() * n
+                img_tot  += l_img.item() * n
+                meta_tot += l_meta.item() * n
+
+            if hasattr(pbar, "set_postfix"):
+                pbar.set_postfix(loss=f"{loss.item():.4f}")
 
     N = len(loader.dataset)
     return {"loss": tot / N, "img": img_tot / N, "meta": meta_tot / N}
@@ -575,9 +604,11 @@ def main(argv: list[str] | None = None) -> None:
     print(f"Windows   : train={len(train_ds)}  val={len(val_ds)}")
 
     train_loader = DataLoader(train_ds, batch_size=args.batch_size,
-                              shuffle=True,  num_workers=0, pin_memory=False)
+                              shuffle=True,  num_workers=8, pin_memory=True,
+                              persistent_workers=True, prefetch_factor=2)
     val_loader   = DataLoader(val_ds,   batch_size=args.batch_size,
-                              shuffle=False, num_workers=0, pin_memory=False)
+                              shuffle=False, num_workers=4, pin_memory=True,
+                              persistent_workers=True, prefetch_factor=2)
 
     model = TyphoonTransformer(
         img_hw   = (256, 256),
@@ -621,26 +652,41 @@ def main(argv: list[str] | None = None) -> None:
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimiser, lr_lambda)
 
     best_val = math.inf
-    print(f"\n{'Epoch':>5}  {'train_loss':>10}  {'train_img':>10}  {'train_meta':>11}  "
-          f"{'val_loss':>9}  {'val_img':>8}  {'val_meta':>9}  {'lr':>8}")
-    print("─" * 92)
+    hdr = (f"\n{'Epoch':>5}  {'train_loss':>10}  {'train_img':>10}  {'train_meta':>11}  "
+           f"{'val_loss':>9}  {'val_img':>8}  {'val_meta':>9}  {'lr':>8}  {'ep_time':>8}  {'ETA':>9}")
+    print(hdr)
+    print("─" * 106)
+
+    epoch_times: list[float] = []
+    t_train_start = time.time()
 
     for epoch in range(1, args.epochs + 1):
-        tr = run_epoch(model, train_loader, optimiser, device, args.lam)
-        va = run_epoch(model, val_loader,   None,      device, args.lam)
+        t0 = time.time()
+        tr = run_epoch(model, train_loader, optimiser, device, args.lam,
+                       desc=f"Ep {epoch}/{args.epochs} train")
+        va = run_epoch(model, val_loader,   None,      device, args.lam,
+                       desc=f"Ep {epoch}/{args.epochs} val  ")
         lr = scheduler.get_last_lr()[0]
         scheduler.step()
+        ep_secs = time.time() - t0
+        epoch_times.append(ep_secs)
 
         improved = va["loss"] < best_val
         if improved:
             best_val = va["loss"]
             torch.save(model.state_dict(), ckpt_path)
 
+        recent  = epoch_times[-3:]
+        eta_secs = (sum(recent) / len(recent)) * (args.epochs - epoch)
+
         mark = " ✓" if improved else ""
         print(f"{epoch:>5}  {tr['loss']:>10.4f}  {tr['img']:>10.4f}  {tr['meta']:>11.4f}  "
-              f"{va['loss']:>9.4f}  {va['img']:>8.4f}  {va['meta']:>9.4f}  {lr:>8.2e}{mark}")
+              f"{va['loss']:>9.4f}  {va['img']:>8.4f}  {va['meta']:>9.4f}  {lr:>8.2e}  "
+              f"{_fmt_duration(ep_secs):>8}  {_fmt_duration(eta_secs):>9}{mark}")
 
+    total_secs = time.time() - t_train_start
     print(f"\nBest val loss: {best_val:.4f}  (checkpoint: {ckpt_path})")
+    print(f"Total training time: {_fmt_duration(total_secs)}")
     model.load_state_dict(torch.load(ckpt_path, map_location=device))
     evaluate_samples(model, val_ds, device)
 

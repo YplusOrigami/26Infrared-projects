@@ -133,6 +133,43 @@ $$\mathcal{L} = \underbrace{\text{MSE}(\hat{I}_{t+1},\, I_{t+1})}_{\mathcal{L}_\
 
 ---
 
+## 超参改动记录
+
+### 2026-07-17 — 爆炸 loss 修复
+
+**问题**：训练日志中 `train_loss ≈ 255,460`，而 `val_loss ≈ 0.08`，两者相差近 6 个数量级。
+
+**根因**：梯度爆炸（gradient explosion）。每个 epoch 约有 2 个 batch 触发 loss 爆炸到 ~2.19 亿（`l_meta` 方向暴涨），这 2 个 batch 的贡献主导了全局 `img_tot`，最终 `img_tot / N ≈ 255,460`。`clip_grad_norm(1.0)` 只限制梯度范数，不能阻止已经损坏的权重在下次前向传播中产生极大输出。
+
+**验证**：爆炸仅发生在 `training=True` 的 epoch（有权重更新），`val` 以 `no_grad` 运行故不受影响。`4,869,633 × 128 + 218,783,504 × 128 + 874 × 0.2 × 128 ≈ 28,627,623,910`，除以 `N=112,063` 精确等于 `255,460`。
+
+**修复（已写入代码）**：
+
+```python
+# run_epoch 中，backward 之后、step 之前
+if not (torch.isfinite(loss) and loss.item() < 1e6):
+    optimiser.zero_grad()   # 丢弃本次爆炸梯度，跳过权重更新
+else:
+    optimiser.step()
+
+# 累计统计时也过滤爆炸 batch，让 train_loss 回归真实量级
+if torch.isfinite(loss):
+    tot      += loss.item() * B
+    img_tot  += l_img.item() * B
+    meta_tot += l_meta.item() * B
+```
+
+**推荐超参调整**（从根源减少爆炸触发频率）：
+
+| 参数 | 旧值（run_all.sh） | 推荐值 | 说明 |
+|------|-------------------|--------|------|
+| `--lr` (ConvLSTM) | `3e-3` | `5e-4` | 线性缩放后仍偏高，降低可减少权重跳动 |
+| `--lr` (Transformer) | `3e-3` | `5e-4` | 同上；warmup 阶段尤其敏感 |
+| `--lam` | `10` | `1` | λ=10 放大了 `l_meta` 梯度，是爆炸的直接诱因；降至 1 后两个 loss 量级更均衡 |
+| `clip_grad_norm` | `1.0` | `0.5` | 更严格的梯度裁剪作为第二道防线 |
+
+---
+
 ## 训练
 
 ```bash
@@ -341,5 +378,74 @@ models/
     checkpoints/
         convlstm_best.pt      ← ConvLSTM val loss 最优权重
         transformer_best.pt   ← Transformer val loss 最优权重
+    inference_demo.py         ← 自回归多步推理 & 可视化脚本
     README.md                 ← 本文件
+figures/
+    inference_convlstm_<tid>_s<start>.png   ← 推理结果图（自动生成）
 ```
+
+---
+
+## inference_demo.py — 自回归多步推理与可视化
+
+选取一段台风序列，以前 6 帧为输入，滚动预测后续所有帧，并将预测结果与真实数据逐步可视化对比。
+
+### 工作流程
+
+```
+输入帧 [1, 2, 3, 4, 5, 6]
+        │
+        ▼  模型前向
+   预测 t+7（图像 + Δlat/Δlon）
+        │
+        ▼  滑动窗口：丢弃帧 1，追加预测帧 7
+输入帧 [2, 3, 4, 5, 6, 7_pred]
+        │
+        ▼  ...
+   预测 t+8, t+9, ...（误差逐步累积）
+```
+
+### 输出内容
+
+1. **逐步误差表**（终端打印）：每一步真实轨迹 / 预测轨迹 / 经纬度误差 / km 距离
+2. **汇总指标**：平均 |Δlat|、|Δlon|，图像 RMSE（K）
+3. **可视化图**（PNG）：
+   - 第 1–2 行：均匀抽取 ≤8 步的预测 / 真实亮温图像（还原到 K）
+   - 第 3 行：差异图 `|Pred − GT|`（K）
+   - 第 4 行：台风轨迹对比（真实 vs 预测），含逐步误差注记和误差曲线小图
+
+### 用法
+
+```bash
+# ConvLSTM，自动选最长台风，预测 24 步，结果存 figures/
+python models/inference_demo.py
+
+# 指定 Transformer
+python models/inference_demo.py --model transformer
+
+# 指定台风 + 步数 + 输出路径
+python models/inference_demo.py \
+    --typhoon-id 201109 \
+    --max-steps 18 \
+    --out figures/demo_tf.png
+
+# 无显示环境（服务器）
+python models/inference_demo.py --no-show --out figures/demo.png
+
+# 从序列中间开始（跳过前 100 帧）
+python models/inference_demo.py --start-frame 100 --max-steps 12
+```
+
+### CLI 参数
+
+| 参数 | 默认 | 说明 |
+|------|------|------|
+| `--model` | `convlstm` | `convlstm` 或 `transformer` |
+| `--benchmark-dir` | `data/benchmark/typhoon_prediction` | benchmark 目录 |
+| `--ckpt-dir` | `models/checkpoints` | checkpoint 目录 |
+| `--typhoon-id` | 自动（最长序列） | 指定台风 ID |
+| `--start-frame` | `0` | 在台风序列内的起始偏移 |
+| `--max-steps` | `24` | 最多预测步数 |
+| `--out` | 自动生成路径 | 输出图像路径（`None` 则不保存） |
+| `--no-show` | — | 不弹窗（服务器环境） |
+| `--device` | `auto` | `auto` / `cpu` / `cuda` / `mps` |

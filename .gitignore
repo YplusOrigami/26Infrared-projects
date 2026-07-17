@@ -1,10 +1,5 @@
 # ── Large data ───────────────────────────────────────────────────────────────
-data/raw/
-data/processed/
-data/cache/
-
-# Benchmark parquet files are lightweight and committed;
-# the zarr image store and raw typhoon sequences are not.
+data/
 
 # ── Model checkpoints ─────────────────────────────────────────────────────────
 models/checkpoints/
