@@ -1,0 +1,10 @@
+\begin{theorem}\label{theo:SNR}
+Consider a graph signal where the noise at each node is independent. Let $ \mathcal{C}_m $ denote a cluster of nodes with cardinality $|\mathcal{C}_m|$, and let $ \mathbf{Z}_m $ be the corresponding cluster center. Then the SNR of the cluster center satisfies
+\begin{equation}
+\mathrm{SNR}(\mathbf{Z}_m) \geq [ 1 + (|\mathcal{C}_m| - 1) \rho_m ] \cdot \overline{\mathrm{SNR}}_m,
+\end{equation}
+where $ \overline{\mathrm{SNR}}_m $ is the average SNR of the individual signals within cluster $ \mathcal{C}_m $, and $ \rho_m $ is the average correlation coefficient among the true signals in the cluster:
+\begin{equation}
+\rho_m = \frac{1}{|\mathcal{C}_m|(|\mathcal{C}_m| - 1)} \sum_{i \neq j \in \mathcal{C}_m} \mathrm{Corr}(\mathbf{s}_i, \mathbf{s}_j).
+\end{equation}
+\end{theorem}

@@ -170,11 +170,112 @@ if torch.isfinite(loss):
 
 ---
 
-## 训练
+### 2026-07-17 — 统计累积 bug 修复
+
+**问题**：修复爆炸保护后 `train_loss` 仍高达 30 万量级（比之前更糟）。
+
+**根因**：step 跳过和统计累积用了不同的条件：
+
+```python
+# step 跳过：正确，用双重条件
+if not (torch.isfinite(loss) and loss.item() < 1e6):
+    optimiser.zero_grad()
+
+# 统计累积：只检查 isfinite，漏掉 < 1e6 ← bug
+if torch.isfinite(loss):
+    tot += loss.item() * B
+```
+
+爆炸 batch（loss 高达 1.17B、723M 等）是有限浮点数，通过了 `isfinite` 检查，直接进入统计，把均值拉到几十万。
+
+**修复**：累积条件改为与 step 跳过一致的双重条件 `isfinite AND < 1e6`。
+
+---
+
+### 2026-07-18 — v1 模型：exposure bias 修复
+
+**问题**：自回归推理时图像越来越糊、轨迹方向错乱。
+
+**根因**：Exposure Bias（训练/推理分布不匹配）。
+
+- 训练全程用真实帧（teacher forcing），模型从未见过自己的输出作为输入
+- 推理时预测帧逐步替换真实帧，误差指数级积累
+- 轨迹额外有累积误差：预测 Δ(lat,lon) 需要逐步叠加，每步的参考点都是上一步的预测值，方向误差会快速发散
+
+**修复（写入 _v1 文件）**：
+
+**1. Scheduled Sampling**（`convlstm_baseline_v1.py` / `transformer_baseline_v1.py`）
+
+训练时以概率 `ss_prob` 把输入窗口中的帧替换为模型自己的预测值，`ss_prob` 从 0 线性升到 `--ss-max`（默认 0.5）。让模型在训练期间就接触自己产生的分布。
+
+```python
+# 训练时对每帧随机替换（无梯度，TBPTT-0 近似）
+for t in range(1, T):
+    if torch.rand(B) < ss_prob:
+        pred_t, _ = model(prefix_so_far, ...)
+        imgs_ss[:, t] = pred_t
+```
+
+**2. 绝对坐标预测**（取代 Δ 输出）
+
+标量头改为直接预测下一帧的归一化绝对 (lat, lon)，推理时不再做累加，消除位置误差的逐步积累。
+
+| | v0 | v1 |
+|--|----|----|
+| 训练标签 | 归一化 Δ(lat, lon) | 归一化绝对 (lat, lon) |
+| 推理 | `cur += Δ`（误差累积） | 直接读取预测值 |
+
+**ConvLSTM_v1 额外改动**：forget gate 偏置初始化为 1，减少早期梯度爆炸频率。
+
+**新文件**：`convlstm_baseline_v1.py`、`transformer_baseline_v1.py`  
+**新 checkpoint**：`convlstm_v1_best.pt`、`transformer_v1_best.pt`（不覆盖 v0）
+
+---
+
+### 2026-07-21 — v3 模型：频谱 + 梯度损失（anti-blur）
+
+详见 [CHANGELOG.md](CHANGELOG.md#v3-2026-07-21--频谱--梯度损失anti-blur)。
+
+**新文件**：`transformer_baseline_v3.py`  
+**新 checkpoint**：`transformer_v3_best.pt`  
+**架构**：与 v2 完全相同（458,867 参数）  
+**训练**：
+```bash
+bash train_v1.sh transformer_v3
+# 或自定义权重
+LAM_GRAD=2.0 LAM_FFT=0.2 bash train_v1.sh transformer_v3
+```
+
+**问题**：v1 的 4 个 Local(2,8,8) block 全部用相同切法，cuboid 边界处的 token 永远无法相互 attend，中程时序趋势（全 T=6 内）也没有直接路径。
+
+**改动**：固定 6-block pattern，每对覆盖一类依赖：
+
+| Block | 类型 | 窗口 | Shift | 覆盖范围 |
+|-------|------|------|-------|----------|
+| 0 | Local | (2,8,8) | — | 短程时空（2h×64px） |
+| 1 | Local | (2,8,8) | (1,4,4) | Block-0 所有边界 |
+| 2 | Axial-T | (6,1,1) | — | 完整 T=6 时序，逐像素 |
+| 3 | Axial-S | (1,8,8) | — | 单帧内空间窗口 |
+| 4 | Large | (3,16,16) | — | 中程（3h×128px） |
+| 5 | Large | (3,16,16) | (1,8,8) | Block-4 所有边界 |
+
+**Shift 实现**：Cyclic roll + 预计算 attention mask（与 Swin Transformer 相同思路，扩展到 3-D 时空）。mask 在 `__init__` 中 `register_buffer`，推理期间无额外计算开销。mask 值：同窗口 token 对为 0，跨边界 token 对为 −100（等效 −∞，softmax 后为 0）。
+
+**参数量**：`dim=64, n_heads=4` 下约 **0.47M**（v1 约 0.31M）。Axial-T 的 tokens/cuboid=6 极省，额外开销主要来自 Large block。
+
+**固化架构**：v2 不暴露 `--n-blocks/--t-win/--win-size` 参数，block pattern 写死在 `_BLOCK_PATTERNS`。
+
+**新文件**：`transformer_baseline_v2.py`  
+**新 checkpoint**：`transformer_v2_best.pt`
 
 ```bash
-# 默认配置（30 epoch，batch=4，自动选设备）
-python models/convlstm_baseline.py
+# 训练
+python models/transformer_baseline_v2.py --epochs 50 --ss-max 0.5
+
+# 仅训练 v2（用 train_v1.sh）
+bash train_v1.sh transformer_v2
+```
+
 
 # 自定义
 python models/convlstm_baseline.py \

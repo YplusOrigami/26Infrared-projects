@@ -187,6 +187,81 @@ def autoregressive_predict(
     }
 
 
+# ── 滑动窗口推理（每步用前 T_IN 帧真实数据）────────────────────────────────────
+
+@torch.no_grad()
+def sliding_window_predict(
+    model: nn.Module,
+    zarr_store,
+    meta_df: pd.DataFrame,
+    frame_idxs: list[int],
+    device: torch.device,
+    max_steps: int | None = None,
+) -> dict:
+    """
+    At each step t, use the T_IN real frames immediately before t as input
+    (i.e. frames [t-T_IN, ..., t-1]).  No predicted frames are fed back.
+
+    This isolates single-step prediction quality from autoregressive error
+    accumulation, serving as an upper-bound reference for mode 1.
+
+    Returns the same dict structure as autoregressive_predict.
+    """
+    total = len(frame_idxs)
+    if total < T_IN + 1:
+        raise ValueError(f"Sequence too short ({total} frames); need at least {T_IN + 1}.")
+
+    n_steps = total - T_IN
+    if max_steps is not None:
+        n_steps = min(n_steps, max_steps)
+
+    pred_imgs_list   = []
+    gt_imgs_list     = []
+    pred_latlon_list = []
+    gt_latlon_list   = []
+    gt_meta_list     = []
+
+    for step in range(n_steps):
+        in_idxs = frame_idxs[step : step + T_IN]
+        tgt_fi  = frame_idxs[step + T_IN]
+
+        imgs_in = np.stack([read_frame(zarr_store, fi) for fi in in_idxs], axis=0)
+        imgs_in = torch.from_numpy(imgs_in[:, None]).unsqueeze(0).to(device)  # (1,T,1,H,W)
+
+        meta_arr  = np.stack([meta_row(meta_df, fi) for fi in in_idxs], axis=0)
+        meta_norm = (meta_arr - META_MEAN) / META_STD
+        meta_in   = torch.from_numpy(meta_norm).unsqueeze(0).to(device)       # (1,T,4)
+
+        pred_img_t, pred_delta_t = model(imgs_in, meta_in)
+        pred_img_np = pred_img_t.squeeze().cpu().numpy()
+        delta_np    = pred_delta_t.squeeze().cpu().numpy()
+
+        # Reconstruct absolute lat/lon from last real frame + predicted delta
+        cur_lat = meta_arr[-1, 0]
+        cur_lon = meta_arr[-1, 1]
+        delta_deg = delta_np * META_STD[:2]
+        pred_lat  = cur_lat + delta_deg[0]
+        pred_lon  = cur_lon + delta_deg[1]
+
+        gt_img_np = read_frame(zarr_store, tgt_fi)
+        gt_meta_t = meta_row(meta_df, tgt_fi)
+
+        pred_imgs_list.append(pred_img_np)
+        gt_imgs_list.append(gt_img_np)
+        pred_latlon_list.append([pred_lat, pred_lon])
+        gt_latlon_list.append([gt_meta_t[0], gt_meta_t[1]])
+        gt_meta_list.append(gt_meta_t)
+
+    return {
+        "pred_imgs":   np.stack(pred_imgs_list,   axis=0),
+        "gt_imgs":     np.stack(gt_imgs_list,     axis=0),
+        "pred_latlon": np.array(pred_latlon_list, dtype=np.float32),
+        "gt_latlon":   np.array(gt_latlon_list,   dtype=np.float32),
+        "gt_meta":     np.array(gt_meta_list,     dtype=np.float32),
+        "step_range":  list(range(T_IN + 1, T_IN + 1 + n_steps)),
+    }
+
+
 # ── 可视化 ────────────────────────────────────────────────────────────────────
 
 def visualize(
@@ -198,6 +273,7 @@ def visualize(
     zarr_store,
     out_path: Path | None,
     show: bool,
+    mode_label: str = "Autoregressive",
 ) -> None:
     try:
         import matplotlib
@@ -234,7 +310,7 @@ def visualize(
     # 布局：行 0 = 预测图像，行 1 = 真实图像，行 2 = 误差图，行 3 = 轨迹
     fig = plt.figure(figsize=(fig_w, 14), constrained_layout=False)
     fig.suptitle(
-        f"Typhoon {typhoon_id}  |  {model_name.upper()}  Autoregressive Multi-step Prediction\n"
+        f"Typhoon {typhoon_id}  |  {model_name.upper()}  [{mode_label}] Multi-step Prediction\n"
         f"Input: frames 1-{T_IN}  ->  Predicted: frames {T_IN+1}-{T_IN+S}  "
         f"({S} steps total, {n_display} displayed)",
         fontsize=13, y=0.99,
@@ -382,6 +458,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--model",       choices=["convlstm", "transformer"],
                    default="convlstm",
                    help="使用哪个模型的 checkpoint（默认 convlstm）")
+    p.add_argument("--mode",        choices=["autoregressive", "sliding", "both"],
+                   default="autoregressive",
+                   help="推理模式：autoregressive=自回归（预测帧滚入窗口）；"
+                        "sliding=每步用前 T_IN 帧真实数据预测；both=分别生成两张图")
     p.add_argument("--benchmark-dir", type=Path,
                    default=PROJECT_ROOT / "data" / "benchmark" / "typhoon_prediction")
     p.add_argument("--ckpt-dir",    type=Path,
@@ -393,7 +473,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-steps",   type=int, default=24,
                    help="最多预测几步（默认 24 步，即 24h）")
     p.add_argument("--out",         type=Path, default=None,
-                   help="输出图像路径（不指定则不保存）")
+                   help="输出图像路径；--mode both 时作为前缀，自动追加 _autoregressive/_sliding 后缀")
     p.add_argument("--no-show",     action="store_true",
                    help="不弹窗，只保存（适合无显示环境）")
     p.add_argument("--device",      default="auto")
@@ -460,55 +540,65 @@ def main() -> None:
     zarr_store = load_zarr(zarr_path)
     model = load_model(args.model, args.ckpt_dir, device)
 
-    # ── 推理 ─────────────────────────────────────────────────────────────
-    print("开始自回归推理...")
-    results = autoregressive_predict(
-        model, zarr_store, meta_df,
-        frame_idxs, device,
-        max_steps=args.max_steps,
-    )
+    modes = ["autoregressive", "sliding"] if args.mode == "both" else [args.mode]
 
-    # ── 打印逐步误差表 ────────────────────────────────────────────────────
-    print()
-    print(f"{'步':>4}  {'真实 lat':>9}  {'真实 lon':>9}  "
-          f"{'预测 lat':>9}  {'预测 lon':>9}  "
-          f"{'Δlat':>7}  {'Δlon':>7}  {'距离 km':>8}")
-    print("─" * 80)
-    for i, step in enumerate(results["step_range"]):
-        glat, glon = results["gt_latlon"][i]
-        plat, plon = results["pred_latlon"][i]
-        dlat = plat - glat
-        dlon = plon - glon
-        dist = np.sqrt(dlat**2 + dlon**2) * 111.0
-        print(f"{step:>4}  {glat:>9.3f}  {glon:>9.3f}  "
-              f"{plat:>9.3f}  {plon:>9.3f}  "
-              f"{dlat:>+7.3f}  {dlon:>+7.3f}  {dist:>8.1f}")
+    for mode in modes:
+        print(f"\n── 模式：{mode} ──")
+        if mode == "autoregressive":
+            print("开始自回归推理（预测帧滚入窗口）...")
+            results = autoregressive_predict(
+                model, zarr_store, meta_df, frame_idxs, device,
+                max_steps=args.max_steps,
+            )
+            mode_label = "Autoregressive"
+        else:
+            print("开始滑动窗口推理（每步用前 T_IN 帧真实数据）...")
+            results = sliding_window_predict(
+                model, zarr_store, meta_df, frame_idxs, device,
+                max_steps=args.max_steps,
+            )
+            mode_label = "Sliding Window (GT input)"
 
-    S = len(results["step_range"])
-    mean_lat_err = np.abs(results["pred_latlon"][:,0] - results["gt_latlon"][:,0]).mean()
-    mean_lon_err = np.abs(results["pred_latlon"][:,1] - results["gt_latlon"][:,1]).mean()
-    print("─" * 80)
-    print(f"均值误差：|Δlat|={mean_lat_err:.3f}°  |Δlon|={mean_lon_err:.3f}°  "
-          f"步数={S}")
+        # ── 打印逐步误差表 ────────────────────────────────────────────────
+        print()
+        print(f"{'Step':>4}  {'GT lat':>9}  {'GT lon':>9}  "
+              f"{'Pred lat':>9}  {'Pred lon':>9}  "
+              f"{'Δlat':>7}  {'Δlon':>7}  {'dist km':>8}")
+        print("─" * 80)
+        for i, step in enumerate(results["step_range"]):
+            glat, glon = results["gt_latlon"][i]
+            plat, plon = results["pred_latlon"][i]
+            dlat = plat - glat
+            dlon = plon - glon
+            dist = np.sqrt(dlat**2 + dlon**2) * 111.0
+            print(f"{step:>4}  {glat:>9.3f}  {glon:>9.3f}  "
+                  f"{plat:>9.3f}  {plon:>9.3f}  "
+                  f"{dlat:>+7.3f}  {dlon:>+7.3f}  {dist:>8.1f}")
 
-    # 图像误差（归一化 MSE 和 RMSE in K）
-    img_mse  = np.mean((results["pred_imgs"] - results["gt_imgs"])**2)
-    img_rmse = np.sqrt(img_mse) * BT_STD
-    print(f"图像误差：MSE(norm)={img_mse:.4f}  RMSE={img_rmse:.2f} K")
+        S = len(results["step_range"])
+        mean_lat_err = np.abs(results["pred_latlon"][:,0] - results["gt_latlon"][:,0]).mean()
+        mean_lon_err = np.abs(results["pred_latlon"][:,1] - results["gt_latlon"][:,1]).mean()
+        img_mse      = np.mean((results["pred_imgs"] - results["gt_imgs"])**2)
+        img_rmse     = np.sqrt(img_mse) * BT_STD
+        print("─" * 80)
+        print(f"Mean err: |Δlat|={mean_lat_err:.3f}°  |Δlon|={mean_lon_err:.3f}°  steps={S}")
+        print(f"Image:    MSE(norm)={img_mse:.4f}  RMSE={img_rmse:.2f} K")
 
-    # ── 可视化 ────────────────────────────────────────────────────────────
-    out_path = args.out
-    if out_path is None and args.no_show:
-        # 不展示也不保存：仅打印数值
-        return
+        # ── 可视化 ────────────────────────────────────────────────────────
+        show = not args.no_show
+        if args.out is None:
+            if args.no_show:
+                continue
+            out_path = (PROJECT_ROOT / "figures" /
+                        f"inference_{args.model}_{tid}_s{start}_{mode}.png")
+        elif args.mode == "both":
+            stem = args.out.stem
+            out_path = args.out.with_name(f"{stem}_{mode}{args.out.suffix}")
+        else:
+            out_path = args.out
 
-    if out_path is None:
-        out_path = (PROJECT_ROOT / "figures" /
-                    f"inference_{args.model}_{tid}_s{start}.png")
-
-    show = not args.no_show
-    visualize(results, tid, args.model, frame_idxs, meta_df,
-              zarr_store, out_path, show)
+        visualize(results, tid, args.model, frame_idxs, meta_df,
+                  zarr_store, out_path, show, mode_label=mode_label)
 
 
 if __name__ == "__main__":

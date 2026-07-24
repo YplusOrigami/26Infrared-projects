@@ -1,0 +1,14 @@
+shot0:
+
+pretrain: 30 epochs 
+result: good reconstruct effect
+
+main: 60 epochs, 
+
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+python models/NeST/train.py \
+  --encoder-ckpt models/checkpoints/NeST/mae_encoder_only.pt \
+  --batch-size 8 \
+  --lr 5e-4
+
+ongoing...

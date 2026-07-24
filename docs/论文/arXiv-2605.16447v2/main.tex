@@ -1,0 +1,155 @@
+\documentclass{article} % For LaTeX2e
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{booktabs} % for professional tables
+
+% --- Hyperref & Algorithm 兼容设置 (必须保持这个顺序) ---
+\usepackage{hyperref}
+\newcommand{\theHalgorithm}{\arabic{algorithm}}
+
+% --- 加载 ICML 2026 样式 ---
+% \usepackage{icml2026} % 如果是提交盲审版本
+\usepackage[accepted]{icml2026} % 如果是最终录用版本
+
+% --- 常用数学与符号包 ---
+\usepackage{amsmath,amsfonts,mathtools,amssymb,mathrsfs,amsthm}
+\usepackage{url}
+\usepackage{tikz}
+\usepackage{pifont} % for Checkmarks
+\usepackage{arydshln} % for dashed lines in tables
+\usepackage{multirow}
+\usepackage{makecell}
+\usepackage{threeparttable}
+\usepackage{enumitem}
+\usepackage{balance} % for balancing columns on the last page
+\usepackage{soul}
+
+% --- 算法包 (Algorithm) ---
+\usepackage{algorithm}
+\usepackage{algorithmic}
+
+% --- 自定义命令与宏 ---
+\input{math_commands.tex}
+
+% 算法输入输出重命名
+\renewcommand{\algorithmicrequire}{\textbf{Input:}}
+\renewcommand{\algorithmicensure}{\textbf{Output:}}
+% \algrenewcommand\textproc{\text} % 函数名不使用全大写，使用普通文本
+
+% 颜色与标记定义
+\usepackage{color}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{arydshln}
+\definecolor{graybg}{rgb}{0.96, 0.96, 0.96}
+\definecolor{headergray}{gray}{0.96}
+\definecolor{rowblue}{RGB}{242, 247, 255}
+\definecolor{rowgray}{gray}{0.95}
+\definecolor{bestred}{RGB}{200, 0, 0}
+\definecolor{secondblue}{RGB}{0, 0, 200}
+\definecolor{commentgreen}{RGB}{0, 150, 0}
+\newcommand{\best}[1]{\textbf{\textcolor{bestred}{#1}}}
+\newcommand{\second}[1]{\textbf{\textcolor{secondblue}{#1}}}
+\newcommand{\xmark}{\ding{55}}
+\newcommand{\cmark}{\ding{51}}
+\newcommand{\ModelName}{{\sc NeST}}
+
+% 写作辅助命令 (提交时可移除或注释)
+\newcommand{\roxie}[1]{{\color{blue}[roxie: {#1}]}}
+\newcommand{\yinghao}[1]{{\color{commentgreen}[yinghao: {#1}]}}
+
+% 协作
+\newcommand{\An}[1]{An:\textcolor{red}{#1}} 
+\newcommand{\Del}[1]{\textcolor{blue}{#1}} 
+
+% Theorem
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{assumption}[theorem]{Assumption}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+
+% --- 页眉标题 ---
+\icmltitlerunning{Nested Spatio-Temporal Time Series Forecasting}
+
+\begin{document}
+
+\twocolumn[
+    \icmltitle{Nested Spatio-Temporal Time Series Forecasting}
+
+\begin{icmlauthorlist}
+    \icmlauthor{Yinghao Ai$^{*\diamond 1\ 2\ 4}$}{}
+    \icmlauthor{Yukai Zhou$^{*\diamond 2\ 3}$}{}
+    \icmlauthor{Ruoxi Jiang$^{\dagger 2\ 3}$}{}
+    \icmlauthor{Junyi An$^{\dagger 2}$}{}
+    \icmlauthor{Chao Qu$^{\dagger 2\ 3}$}{}
+    \icmlauthor{Zhijian Zhou$^{2\ 3}$}{}
+    \icmlauthor{Shiyu Wang$^6$}{}
+    \icmlauthor{Fenglei Cao$^2$}{}
+    \icmlauthor{Zenglin Xu$^{\dagger 2\ 3}$}{}
+    \icmlauthor{Furao Shen$^{\dagger 1\ 5}$}{}
+    \icmlauthor{Yuan Qi$^{\dagger 2\ 3}$}{}
+    \end{icmlauthorlist}
+    \icmlcorrespondingauthor{Ruoxi Jiang}{roxie\_jiang@fudan.edu.cn}
+    \icmlcorrespondingauthor{Furao Shen}{frshen@nju.edu.cn}
+
+    \icmlkeywords{Spatiotemporal Forecasting, Graph Neural Networks, ICML}
+
+    \vskip 0.3in
+]
+
+
+\printAffiliationsAndNotice{
+\icmlEqualContribution \quad 
+$^\diamond$ Work done during the internship at Shanghai Academy of AI for Science. \quad 
+$^\dagger$ Corresponding authors. 
+$^1$National Key Laboratory for Novel Software Technology, Nanjing University, China 
+$^2$Shanghai Academy of AI for Science, Shanghai 
+$^3$Fudan University, Shanghai 
+$^4$Department of Computer Science and Technology, Nanjing University 
+$^5$School of Artificial Intelligence, Nanjing University 
+$^6$ByteDance
+}
+
+
+\begin{abstract}
+Spatiotemporal forecasting is critical for real-world applications like traffic management, yet capturing reliable interactions remains challenging under noisy and non-stationary conditions. 
+Existing methods primarily rely on historical spatial priors, often failing to account for evolving temporal correlations and suffering from systematic errors. 
+In this work, we propose a nested forecasting framework that couples future macro-level regional trends with micro-level historical observations, enabling top-down guidance from abstract future representations for fine-grained forecasting. 
+Specifically, we employ a spectral clustering-based approach to construct semantically coherent regions, providing both theoretical and empirical evidence that this representation effectively filters systematic noise while preserving essential trends.
+Building on this, we develop a progressive coarse-to-fine predictor to integrate these representative features into the inference process. This enables the model to leverage trend predictions to anticipate dynamic anomalies, such as periodic offsets, in advance. 
+Furthermore, extensive experiments on multiple high-dimensional datasets demonstrate that our method consistently outperforms state-of-the-art baselines, validating the effectiveness of future macro-guided nested forecasting. 
+\end{abstract}
+
+\input{chapters/introduction}
+\input{chapters/related_work}
+\input{chapters/diagram}
+\input{chapters/method}
+\input{chapters/experiments}
+\input{chapters/conclusion}
+
+\section*{Impact Statement} 
+This work advances the field of Machine Learning by proposing a robust framework for spatio-temporal time-series forecasting. The proposed method has potential applications in smart city operations, energy management, and environmental monitoring, which can lead to more efficient and sustainable infrastructure. We are not aware of any immediate negative societal consequences or specific ethical issues associated with this methodological research, provided that standard data privacy and fairness protocols are followed during deployment.
+
+While \ModelName{} demonstrates strong performance, we acknowledge several limitations. First, constructing the feature-driven affinity matrix introduces a preprocessing overhead that scales quadratically ($\mathcal{O}(N^2)$). Second, our global clustering assumes time-invariant spatial correlations, limiting the model's adaptability to sudden topological shifts or transient events. Third, training via future macro-trend reconstruction (teacher forcing) introduces an exposure bias, creating a training-inference gap during autoregressive generation. Finally, although autoregressive rollout stabilizes long-horizon errors, its sequential nature is slower than direct multi-step models, introducing inference latency that may pose challenges for strict real-time applications at massive scales. Addressing these constraints via dynamic regionalization and scheduled sampling remains a promising avenue for future work.
+
+
+\section*{Acknowledgements}
+This work was supported by the Pujiang Talent Program (No. 2025PJA729), National Natural Science Foundation of China (Grant Nos. 82394432, 92249302, and 62276127), the Shanghai Municipal Science and Technology Major Project (Grant No. 2023SHZDZX02), the Brain Science and Brain-like Intelligence Technology - National Science and Technology Major Project (Grant No.2021ZD0201300), the Fundamental and Interdisciplinary Disciplines Breakthrough Plan of the Ministry of Education of China (Grant No. JYB2025XDXM118), and the “111” Center (Grant No. B26023).
+
+\bibliography{icml2026_conference}
+\bibliographystyle{icml2026}
+
+\newpage
+\appendix
+\onecolumn 
+\input{chapters/appendix}
+
+\end{document}

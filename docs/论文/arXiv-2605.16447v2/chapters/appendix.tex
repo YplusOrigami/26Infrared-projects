@@ -1,0 +1,322 @@
+\section{Appendix}
+
+\subsection{Dataset.}\label{app:dataset}
+Our experiments utilize the GLA, GBA, and CA subsets from the LargeST benchmark~\cite{RW:Dataset}, which comprise traffic data collected via the CalTrans PeMS sensor network. We focus on records from 2019, aggregated into 15-minute intervals (96 daily records). As summarized in Table~\ref{tab:datasets}, these datasets provide a large-scale evaluation environment, covering diverse regional scales with node counts ranging from 2,352 to 8,600 and totaling over 300 million observations.
+
+\begin{table}[htbp]
+    \centering
+    \caption{Dataset statistics.}
+    \label{tab:datasets}
+    \resizebox{0.5\linewidth}{!}{
+        \begin{tabular}{lcccc}
+            \toprule
+            Datasets & \#Nodes & \#Samples & \#TimeSlices & Timespan \\
+            \midrule
+            GBA & 2352 & 82M  & 35040 & 01/01/2019-12/31/2019 \\
+            GLA & 3834 & 134M & 35040 & 01/01/2019-12/31/2019 \\
+            CA  & 8600 & 301M & 35040 & 01/01/2019-12/31/2019 \\
+            \bottomrule
+        \end{tabular}
+    }
+\end{table}
+
+\subsection{Baselines}\label{app:baselines}
+We compare the proposed approach with the following advanced baselines:
+\begin{itemize}
+    \item {\sc STID}: It proposes an efficient MLP baseline that solves sample indistinguishability in forecasting by incorporating spatial and temporal identity information.
+    \item {\sc GWNET}: It captures hidden spatial dependencies using a learned adaptive matrix and models long-range temporal trends via stacked dilated 1D convolutions.
+    \item {\sc AGCRN}: It employs node-adaptive parameter learning and automatic graph generation to capture fine-grained spatial-temporal correlations without requiring pre-defined graphs.
+    \item {\sc STGODE}: It captures synchronous spatial-temporal dynamics using tensor-based ordinary differential equations and semantic adjacency matrices.
+    \item {\sc DGCRN}: It leverages hyper-networks to generate dynamic filter parameters and time-varying graphs from node attributes, integrating them with static structures while optimizing efficiency by limiting decoder iterations.
+    \item {\sc DSTAGNN}: It replaces pre-defined graphs with a data-driven dynamic graph, using multi-head attention and multi-scale gated convolutions to capture complex spatial-temporal dependencies.
+    \item {\sc D2STGNN}: It uses an estimation gate and residual decomposition to decouple and independently model diffusion and inherent traffic signals.
+    \item {\sc STWave}: It decouples traffic into trends and events using a dual-channel framework with wavelet-based positional encoding and a query sampling strategy.
+    \item {\sc RPMixer}: It models temporal dynamics via MLPs and spatial relationships through the integration of random projection layers.
+    \item {\sc BigST}: It is a spatial-temporal graph neural networks characterized by linear complexity, which allows for the efficient exploitation of long-range dependencies in large-scale traffic forecasting task. 
+    \item {\sc PatchSTG}: It groups nodes via KDTree-based irregular spatial patching and utilizes depth and breadth attention to model local and global dependencies.
+\end{itemize}
+
+\subsection{Evaluation Metrics}\label{app:metrics} To comprehensively evaluate the model performance, and in line with previous works~\cite{RW:PatchSTG}, we utilize three standard metrics: Mean Absolute Error (MAE), Root Mean Squared Error (RMSE), and Mean Absolute Percentage Error (MAPE). These metrics provide a multi-faceted assessment of prediction accuracy, capturing both average deviations and sensitivity to extreme values. Let $y_i$ denote the ground truth, $\hat{y}_i$ represent the predicted value, and $n$ be the total number of samples; the specific definitions and characteristics of these metrics are as follows:
+\begin{itemize}
+    \item \textbf{Mean Absolute Error (MAE):} This metric calculates the average of the absolute differences between the predicted and actual values, providing a linear penalty for all errors. Because it does not square the deviations, MAE is more robust to outliers and represents the basic magnitude of the forecasting error.
+    \begin{equation}
+        \text{MAE} = \frac{1}{n} \sum_{i=1}^{n} |y_i - \hat{y}_i|
+    \end{equation}
+    \item  \textbf{Root Mean Squared Error (RMSE):} By squaring the errors before averaging, RMSE assigns a significantly higher weight to large deviations. This makes it a sensitive indicator of the model's stability and its ability to avoid large-scale prediction failures in critical traffic scenarios.
+    \begin{equation}
+        \text{RMSE} = \sqrt{\frac{1}{n} \sum_{i=1}^{n} (y_i - \hat{y}_i)^2}
+    \end{equation}
+    \item \textbf{Mean Absolute Percentage Error (MAPE):} This metric expresses the error as a percentage of the ground truth, offering a scale-independent measure. It is particularly valuable in traffic forecasting for comparing performance across different road segments or time periods with varying traffic volumes.
+    \begin{equation}
+        \text{MAPE} = \frac{1}{n} \sum_{i=1}^{n} \left| \frac{y_i - \hat{y}_i}{y_i} \right| \times 100\%
+    \end{equation}
+\end{itemize}
+
+\subsection{Proof of Theorem 1}\label{app:therom}
+
+\textbf{Theorem}: Let $\mathcal{C}_m$ be a cluster of size $|\mathcal{C}_m|$ with center $\mathbf{Z}_m$. The SNR of $\mathbf{Z}_m$ satisfies:
+\begin{equation}
+\mathrm{SNR}(\mathbf{Z}_m) \geq [ 1 + (|\mathcal{C}_m| - 1) \rho_m ] \cdot \overline{\mathrm{SNR}}_m,
+\end{equation}
+where $\overline{\mathrm{SNR}}_m$ is the average individual SNR, and $\rho_m$ is the average pairwise correlation of true signals $\mathbf{S}$ within the cluster.
+
+\begin{proof}
+We consider a single region $\mathcal{C}_m$. For any node $i \in \mathcal{C}_m$, its signal can be decomposed as $\mathbf{X}_i = \mathbf{S}_i + \boldsymbol{\epsilon}_i$, where $\mathbf{S}_i$ is the deterministic signal component and $\boldsymbol{\epsilon}_i \sim \mathcal{N}(0, \sigma^2 \mathbf{I}_C)$ is i.i.d. noise. Then, we define $\bar{\mathbf{S}}_m = \frac{1}{n_k} \sum_{i \in \mathcal{C}_m} \mathbf{S}_i$. 
+
+The cluster center is $\mathbf{Z}_m = \frac{1}{|\mathcal{C}_m|} \sum_{i \in \mathcal{C}_m} \mathbf{X}_i = \bar{\mathbf{S}}_m + \frac{1}{|\mathcal{C}_m|} \sum_{i \in \mathcal{C}_m} \boldsymbol{\epsilon}_i$. The power of the signal component in $\mathbf{Z}_m$ is $\|\bar{\mathbf{S}}_m\|^2$. The noise component $\frac{1}{|\mathcal{C}_m|} \sum_{i} \boldsymbol{\epsilon}_i$ has covariance $\frac{\sigma^2}{|\mathcal{C}_m|} \mathbf{I}_C$. Thus, the SNR of $\mathbf{Z}_m$ is
+\begin{equation}
+\label{equ:SNR_center}
+\operatorname{SNR}(\mathbf{Z}_m) = \frac{\|\bar{\mathbf{s}}_m\|^2}{\sigma^2 / |\mathcal{C}_m|} = |\mathcal{C}_m| \cdot \frac{\|\bar{\mathbf{s}}_m,\|^2}{\sigma^2}.
+\end{equation}
+For an individual node $i \in \mathcal{C}_m$, its SNR is $\operatorname{SNR}(\mathbf{x}_i) = \|\mathbf{S}_i\|^2 / \sigma^2$. The average SNR within the cluster is
+\begin{equation}
+\label{equ:SNR_cluster}
+\overline{\operatorname{SNR}}_{m} = \frac{1}{|\mathcal{C}_m|} \sum_{i \in \mathcal{C}_m} \frac{\|\mathbf{S}_i\|^2}{\sigma^2}.
+\end{equation}
+By the Cauchy–Schwarz inequality,
+\begin{equation}
+\left\| \bar{\mathbf{S}}_m \right\|^2 = \frac{1}{|\mathcal{C}_m|^2} \left\| \sum_{i} \mathbf{S}_i \right\|^2 \geq \frac{1}{|\mathcal{C}_m|^2} \left( \sum_{i} \|\mathbf{S}_i\| \right)^2.
+\end{equation}
+Furthermore, recall the average correlation coefficient $\rho_m$ among the $\mathbf{s}_i$ is defined by:
+\begin{equation}
+\begin{aligned}
+    \rho_m \triangleq&  \frac{1}{|\mathcal{C}_m|(|\mathcal{C}_m| - 1)} \sum_{i \neq j \in \mathcal{C}_m} \mathrm{Corr}(\mathbf{S}_i, \mathbf{S}_j) \\
+    =& \frac{1}{|\mathcal{C}_m|(|\mathcal{C}_m| - 1)} \sum_{i \neq j \in \mathcal{C}_m} \frac{\mathbf{S}_i^\top \mathbf{S}_j}{\|\mathbf{S}_i\| \|\mathbf{S}_j\|}. \\
+\end{aligned}
+\end{equation}
+We can obtain the final format of $\left\| \bar{\mathbf{s}}_m \right\|^2$:
+\begin{equation}
+\left\| \bar{\mathbf{S}}_m \right\|^2 \geq \frac{1 + (|\mathcal{C}_m| - 1)\rho_m}{|\mathcal{C}_m|} \cdot \frac{1}{|\mathcal{C}_m|} \sum_{i} \|\mathbf{S}_i\|^2.
+\end{equation}
+Substituting this into \eqref{equ:SNR_center} and using \eqref{equ:SNR_cluster} yields
+\begin{equation}
+\operatorname{SNR}(\mathbf{Z}_m) \geq \left[1 + (|\mathcal{C}_m| - 1) \rho_m\right] \cdot \overline{\operatorname{SNR}}_{m}.
+\end{equation}
+\end{proof}
+The inequality for the global representation $\mathbf{Z}$ follows by noting that $\operatorname{SNR}(\mathbf{Z})$ is essentially a weighted average of the $\operatorname{SNR}(\mathbf{Z}_m)$, and that the maximum possible enhancement is constrained by the region with the smallest intra-cluster correlation $\rho_m$ and size $|\mathcal{C}_m|$. The factor $N/K$ arises from the dimensionality reduction from $N$ nodes to $M$ regions.
+
+This theorem theoretically validates the denoising mechanism of our framework: the SNR gain scales with both cluster size $|\mathcal{C}_m|$ and intra-cluster correlation $\rho_m$. Since our spectral clustering naturally groups nodes with high signal synchronization (maximizing $\rho_m$), the resulting region-level representations $\mathbf{Z}$ effectively suppress independent local noise while preserving the structural signal fidelity. 
+
+\subsection{Implementation Details}\label{app:imple}
+All experiments were implemented using the PyTorch framework and conducted on a single NVIDIA A100 80GB GPU. We optimize the model using the AdamW~\cite{RW:AdamW} optimizer with a fixed learning rate of $3\times10^{-4}$. To prevent overfitting, we employed an early stopping strategy, terminating the training if the validation loss did not decrease for 30 consecutive epochs. Regarding the model hyperparameters, the dimension of input embeddings was set to 128, while the latent dimension for the attention mechanism was fixed at 256. The number of latent regions $K$ was adaptively set $0.2N$, where $N$ denotes the number of nodes in the GBA, GLA and CA respectively. The single-step prediction horizon $P$ was set to $\{4, 6,4\}$ for GBA, GLA and CA. Accordingly, the loss balancing coefficients for regional prediction ($\lambda_1$) and boundary predictions ($\lambda_2$) were configured as (0.1, 0.2), (0.3, 0.3), and (0.1, 0.2), respectively.
+
+\subsection{Loss Function Definitions}
+\label{app:loss}
+\paragraph{Node-level forecasting loss.}
+For node-level prediction, we adopt the Huber loss to balance robustness to outliers and sensitivity to small errors. 
+Given the prediction error $e = \hat{x} - x$, the Huber loss is defined as
+\begin{equation}
+\ell_{\text{Huber}}(e) =
+\begin{cases}
+\frac{1}{2}e^{2}, & |e| \le \delta, \\
+\delta(|e| - \frac{1}{2}\delta), & \text{otherwise},
+\end{cases}
+\end{equation}
+where $\delta$ is a predefined threshold. 
+The node-level loss $\mathcal{L}_{x}$ is computed by averaging the Huber loss over all nodes and prediction horizons.
+
+\paragraph{Quantile-based regional forecasting loss.}\label{app:quantile_loss}
+To model predictive uncertainty at the regional level, we predict a set of quantiles $\{\tau_q\}_{q=1}^{Q}$ for each region and optimize the corresponding pinball loss. 
+For a given quantile $\tau \in (0,1)$ and prediction error $e = \hat{z}_{\tau} - z$, the pinball loss is defined as
+\begin{equation}
+\rho_{\tau}(e) = \max(\tau e, (\tau - 1)e).
+\end{equation}
+The regional forecasting loss $\mathcal{L}_{z}$ is obtained by averaging the pinball loss across all regions, quantiles, and prediction horizons.
+
+
+\paragraph{Masked guidance reconstruction loss.}
+The masked guidance reconstruction loss $\mathcal{L}_{\text{bd}}$ applies the same quantile-based pinball loss to the outputs of the guidance decoder. 
+During training, regional inputs are randomly masked, and the decoder is supervised to reconstruct the corresponding future regional states, encouraging robustness to missing or noisy guidance signals.
+
+\subsection{Period-aligned Chunk Partition for Affinity Construction}
+\label{app:chunk_partition}
+
+To construct the feature-driven affinity matrix $\mathbf{A}$ from raw temporal observations, we partition the training sequence into $\tilde{T}$ non-overlapping temporal chunks. The key motivation is to align the chunking scheme with the intrinsic periodicity of the data, so that $\mathbf{A}$ captures similarity in \emph{long-term temporal evolution} rather than short-term fluctuations.
+
+\paragraph{Empirical periodicity analysis.}
+For each dataset, we conduct a preliminary periodicity analysis on the training split (e.g., via autocorrelation / spectral inspection) and observe a clear dominant period of approximately $P=100$ time steps across all three datasets. Based on this observation, we set the number of chunks to
+\begin{equation}
+\tilde{T} = 100,
+\end{equation}
+and partition the training sequence into $100$ consecutive, non-overlapping chunks. For each node, we compute an averaged representation within each chunk, and define pairwise affinities by aggregating the chunk-wise distances, as described in Eq.~(1).
+
+\paragraph{Rationale.}
+This period-aligned chunking ensures that each chunk corresponds to a consistent seasonal phase of the underlying temporal process, thereby encouraging $\mathbf{A}$ to encode node-wise similarity in coarse-grained periodic dynamics. As a result, the constructed affinity matrix is less sensitive to transient noise and short-term irregular variations.
+
+
+\subsection{Effect of Cross-Scale Interaction Depth}\label{app:layer}
+
+We study the sensitivity of our model to the depth of the Cross-Scale Interaction module. Specifically, we vary the number of Cross-Transformer layers in $\{4,5,6,7\}$ while keeping all other hyperparameters unchanged. We report the averaged multi-step forecasting performance over all horizons (Steps 1--12) in terms of MAE, RMSE and MAPE.
+
+\begin{table}[hbtp]
+\centering
+\caption{Hyperparameter study on the number of Cross-Transformer layers. Results are averaged over all prediction horizons (Steps 1--12).}
+\label{tab:layer_depth}
+\begin{tabular}{c|ccc|ccc}
+\hline
+\multirow{2}{*}{Layers} & \multicolumn{3}{c|}{GBA} & \multicolumn{3}{c}{GLA} \\
+ & MAE & RMSE & MAPE & MAE & RMSE & MAPE \\
+\hline
+4 & \textbf{18.73} & \textbf{31.85} & \textbf{12.90} & 18.42 & 31.67 & 11.01 \\
+5 & 19.09 & 32.77 & 13.53 & 18.44 & 31.89 & 10.94 \\
+6 & 19.06 & 32.57 & 13.58 & \textbf{17.89} & \textbf{30.52} & \textbf{10.74} \\
+7 & 19.12 & 32.45 & 13.79 & 18.21 & 31.24 & 10.76 \\
+\hline
+\end{tabular}
+\end{table}
+
+As shown in Table~\ref{tab:layer_depth}, the performance is generally stable across different Cross-Transformer depths on both datasets. On GBA, the best results are achieved with 4 layers, obtaining the lowest MAE, RMSE, and MAPE, while deeper configurations do not bring further gains and may slightly degrade performance. In contrast, on GLA, increasing the depth to a moderate level is beneficial: 6 layers yield the best MAE, RMSE, and MAPE, whereas further increasing the depth to 7 layers leads to a minor performance drop. Overall, the differences across depths remain small (within approximately 2\% MAE variation between the best and worst settings on both datasets), indicating that our model is robust to the choice of Cross-Transformer depth.
+
+\subsection{Effectiveness of Quantile Forecasting}\label{app:quantile}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=1.0\textwidth]{figs/Figure_quantile.pdf}
+    \caption{\textbf{Quantile forecasting under different noise regimes.}
+    We visualize the quantile prediction results using three quantile levels $\{0.1, 0.5, 0.9\}$, where the shaded region denotes the predictive distribution spanned by the lower and upper quantiles.
+    In the high-noise case (left), the quantile band widens to reflect increased uncertainty and covers most of the ground-truth trajectory, indicating well-calibrated uncertainty estimation.
+    In the low-noise case (right), the quantiles collapse into a narrow band and closely match the ground truth, suggesting that the model appropriately reduces uncertainty when the signal is stable.}
+    \label{fig:quantile_vis}
+\end{figure*}
+
+
+To assess the reliability of our probabilistic forecasting module, we report quantile predictions at levels $\{0.1, 0.5, 0.9\}$, corresponding to the lower bound, median, and upper bound, respectively. As shown in Fig.~\ref{fig:quantile_vis}, the quantile forecasts exhibit desirable behavior across different noise regimes. In the high-noise setting, the predicted quantile band provides a calibrated uncertainty estimate, where the interval between the $0.1$ and $0.9$ quantiles expands to reflect increased stochasticity in the observations. Importantly, this uncertainty band captures the majority of the ground-truth trajectory, indicating that the model can produce informative prediction distributions rather than over-confident point estimates. In contrast, in the low-noise setting, the three quantiles become tightly concentrated and nearly overlap with each other as well as with the ground truth, suggesting that the model correctly reduces predictive uncertainty when the signal is stable. Overall, these results demonstrate that our quantile prediction is both adaptive and well-calibrated, yielding accurate distributional forecasts under varying noise conditions.
+
+
+
+\subsection{Algorithmic Framework}
+The overall algorithmic procedure of our framework consists of two main stages: latent structure initialization and model optimization. First, to construct the hierarchical structure from node signals, we employ \textbf{Graph Spectral Clustering}~\cite{ng2001spectral} as detailed in Algorithm \ref{alg:spectral_clustering}. This process groups nodes with synchronized patterns into latent regions. Subsequently, the training workflow of \ModelName, presented in Algorithm \ref{alg:training}, integrates a boundary modeling task with a scheduled sampling strategy (teacher forcing decay) to bridge the training-inference gap and jointly optimize the coarse-to-fine forecasting objectives.
+
+\begin{algorithm}[ht]
+\caption{Graph Spectral Clustering}
+\label{alg:spectral_clustering}
+\begin{algorithmic}[1]
+\REQUIRE Node signals $\mathbf{X}\in\mathbb{R}^{N\times T}$, adjacency $\mathbf{A}\in\mathbb{R}^{N\times N}$, clusters $M$, kernel width $\sigma$, K-Means iterations $K$, initializations $n_{\text{init}}$.
+\ENSURE Assignment matrix $\mathbf{S}\in\{0,1\}^{N\times M}$, prototypes $\mathbf{C}\in\mathbb{R}^{M\times T}$.
+
+\STATE \textbf{Preprocess:} $\mathbf{A}_{sym}\leftarrow(\mathbf{A}+\mathbf{A}^\top)/2$; preprocess $\mathbf{X}$ if needed.
+\STATE \textbf{Construct similarity (Gaussian):} $d_{ij}=\|x_i-x_j\|^2$, $\mathbf{W}_{ij}=\exp\!\left(-\frac{d_{ij}}{2\sigma^2}\right)$, and $\mathbf{W}_{ii}=0$.
+\STATE Degree $\mathbf{D}_{ii}=\sum_j \mathbf{W}_{ij}$; normalized Laplacian $\mathbf{L}_{sym}=\mathbf{I}-\mathbf{D}^{-1/2}\mathbf{W}\mathbf{D}^{-1/2}$.
+\STATE Compute $M$ smallest eigenvectors $\mathbf{U}_M$ of $\mathbf{L}_{sym}$; row-normalize $\mathbf{U}\leftarrow \mathrm{RowNorm}(\mathbf{U}_M)$.
+\STATE Run K-Means on rows of $\mathbf{U}$ with $n_{\text{init}}$ restarts and $K$ iterations; obtain one-hot assignment $\mathbf{S}$.
+\STATE Prototypes: $\mathbf{C}=(\mathbf{S}^\top\mathbf{S})^{-1}\mathbf{S}^\top\mathbf{X}$.
+\STATE \textbf{return} $\mathbf{S},\mathbf{C}$.
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[h]
+   \caption{\ModelName \ Training Algorithm}
+   \label{alg:training}
+   \begin{algorithmic}[1]
+       \REQUIRE Dataset $\mathcal{D}$, Max Epochs $E$, Decay $\gamma$, Min prob $r$.
+       \STATE Initialize parameters $\theta$, set sampling prob $p_{tf} \leftarrow 1.0$.
+       \FOR{epoch $e = 1$ to $E$}
+          \STATE $p_{tf} \leftarrow \max(r, \text{Decay}(p_{tf}, e, \gamma))$
+          \FOR{batch $(u_t, z_{t+1}, u_{t+1}, z_{t+2})$ in $\mathcal{D}$}
+              \STATE \textbf{1. Boundary Gen:} 
+              \STATE \quad $\hat{z}_{t+1} = f_\theta(u_t, \mathbf{0})$ 
+              
+              \STATE \textbf{2. Sampling (Scheduled Sampling):} 
+              \STATE \quad Draw mask $m \sim \text{Bernoulli}(p_{tf})$
+              \STATE \quad $\tilde{z}_{t+1} = m \cdot z_{t+1} + (1 - m) \cdot \text{StopGrad}(\hat{z}_{t+1})$
+              
+              \STATE \textbf{3. Prediction:} 
+              \STATE \quad $\hat{u}_{t+1}, \hat{z}_{t+2} = f_\theta(u_t, \tilde{z}_{t+1})$
+              
+              \STATE \textbf{4. Optimization:}
+              \STATE \quad $\mathcal{L}_{task} = \mathcal{L}_{u}(\hat{u}_{t+1}, u_{t+1}) + \mathcal{L}_{z2}(\hat{z}_{t+2}, z_{t+2}) + \lambda \cdot \mathcal{L}_{z1}(\hat{z}_{t+1}, z_{t+1})$
+              \STATE \quad Update $\theta \leftarrow \text{Optimizer}(\theta, \nabla \mathcal{L}_{task})$
+          \ENDFOR
+       \ENDFOR
+   \end{algorithmic}
+\end{algorithm}
+
+\subsection{Prediction Comparison}
+To qualitatively evaluate the forecasting performance, we visualize the multi-step prediction results of \ModelName{} against the state-of-the-art baseline, {\sc PatchSTG}, on representative nodes from the GLA dataset. Figure \ref{fig:prediction_vis} illustrates the forecasted traffic flows alongside the generated macro-level trends. As observed, the baseline method exhibits significant limitations in capturing rapid trend shifts. For Node 3195 (Left), {\sc PatchSTG} fails to anticipate the sharp downward trend, predicting a continuous high-traffic volume (blue dashed line) while the ground truth (grey line) drops significantly. This indicates a lack of awareness of the broader contextual evolution. Conversely, for Node 2264 (Right), {\sc PatchSTG} underestimates the traffic demand, predicting an immediate decline to near-zero values, whereas the actual traffic remains high before eventually dropping. In contrast, \ModelName{} demonstrates superior robustness. By explicitly conditioning the micro-level generation on the predicted macro-trends (Top Row), our model successfully rectifies these deviations. For Node 3195, the macro-module forecasts a clear downward signal, guiding the node predictor to accurately track the flow reduction. Similarly, for Node 2264, the stable high-traffic macro-signal prevents the model from collapsing to zero early. These comparisons highlight that our hierarchical coupling mechanism effectively mitigates forecasting errors caused by local noise and ensures alignment with the true temporal dynamics.
+
+\begin{figure}[bth]
+    \centering
+    \includegraphics[width=\linewidth]{figs/icml_case_final_v6.pdf}
+    \caption{\textbf{Qualitative comparison of multi-step forecasting results on GBA dataset.} We visualize the predictions for two distinct nodes: Node 3195 (Left) and Node 2264 (Right). \textbf{(a) Top Panels:} The macro-level regional trends predicted by our auxiliary module, which serve as guidance. \textbf{(b) Bottom Panels:} The comparison of fine-grained node predictions. The baseline {\sc PatchSTG} (\textcolor{blue}{blue dashed line}) struggles to capture sharp transitions, leading to significant overestimation (Node 3195) or underestimation (Node 2264). By incorporating the macro-guidance, \textbf{\ModelName} (\textcolor{red}{red solid line}) effectively corrects these errors, yielding predictions that closely match the \textbf{Ground Truth} (\textcolor{gray}{grey solid line}) across the entire horizon.}
+    \label{fig:prediction_vis}
+\end{figure}
+
+\subsection{Fine-grained Sensitivity Analysis of Region Number}
+\label{app:impact_of_M}
+
+\begin{table}[!htb]
+    \centering
+    \caption{Fine-grained forecasting performance (MAE) with varying numbers of latent regions ($M$) on the GBA dataset.}
+    \label{tab:impact_of_M_appendix}
+    \begin{tabular}{l|ccccccc}
+        \toprule
+        \multirow{2}{*}{Dataset} & \multicolumn{7}{c}{Number of Regions ($M$)} \\
+        \cmidrule{2-8}
+        & $0.10N$ & $0.15N$ & $0.18N$ & $0.20N$ & $0.22N$ & $0.25N$ & $0.30N$ \\
+        \midrule
+        GBA & 19.06 & 19.03 & 18.89 & \textbf{18.73} & 18.96 & 19.14 & 19.29 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+To comprehensively evaluate the robustness of our spatial granularity design, Table \ref{tab:impact_of_M_appendix} provides the detailed, fine-grained forecasting performance of \ModelName{} with varying numbers of latent regions ($M$) specifically on the GBA dataset.
+
+
+\subsection{Generalization to Non-Traffic Domains}
+\label{app:non_traffic_domains}
+
+To further verify the applicability and robustness of \ModelName{} beyond traffic forecasting, we evaluate it on diverse non-traffic spatio-temporal datasets as well as classical long-term time series benchmarks.
+
+\textbf{Non-Traffic Spatio-Temporal Forecasting.}
+We first evaluate \ModelName{} on two representative non-traffic datasets: \textbf{KnowAir} from the meteorology domain and \textbf{UrbanEV} from the energy domain. We compare our method with recent state-of-the-art spatio-temporal baselines, including Air-DualODE~\cite{airdualode2025}, PatchSTG, and MAGE~\cite{mage2025}. As shown in Table~\ref{tab:non_traffic_st}, \ModelName{} consistently achieves the best performance on both datasets. These results indicate that our data-driven semantic clustering and cross-scale attention mechanisms can effectively capture underlying spatio-temporal dynamics without relying on traffic-specific physical priors.
+
+\begin{table}[!htb]
+    \centering
+    \caption{Performance comparison (MAE / RMSE) on non-traffic spatio-temporal forecasting datasets.}
+    \label{tab:non_traffic_st}
+    \begin{tabular}{l|cc}
+        \toprule
+        Model & KnowAir (Meteorology) & UrbanEV (Energy) \\
+        \midrule
+        Air-DualODE  & 18.64 / 29.37 & - \\
+        PatchSTG     & 16.08 / 24.70 & 5.16 / 11.53 \\
+        MAGE         & 15.36 / 23.42 & 4.95 / 11.00 \\
+        \midrule
+        \textbf{\ModelName{} (Ours)} & \textbf{14.87} / \textbf{22.89} & \textbf{4.37} / \textbf{10.26} \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\textbf{Classical Long-Term Time Series Forecasting.}
+We further evaluate \ModelName{} on two standard long-term forecasting benchmarks, \textbf{Electricity} and \textbf{Solar-Energy}, to assess its general time series modeling capability. Following the common setup, both the input length and prediction horizon are set to 96 ($96 \rightarrow 96$). We compare \ModelName{} with strong temporal transformer-based baselines, including PatchTST~\cite{patchtst2023}, iTransformer~\cite{itransformer2024}, and TimeMixer~\cite{timemixer2024}. As reported in Table~\ref{tab:classical_ts}, \ModelName{} achieves competitive or superior performance on both datasets, demonstrating that the proposed macro-to-micro guidance paradigm is effective not only for irregular spatial graphs, but also for general multivariate time series forecasting.
+
+\begin{table}[!htb]
+    \centering
+    \caption{Performance comparison (MSE / MAE) on classical long-term time series forecasting benchmarks ($96 \rightarrow 96$).}
+    \label{tab:classical_ts}
+    \begin{tabular}{l|cc}
+        \toprule
+        Model & Electricity & Solar-Energy \\
+        \midrule
+        PatchTST     & 0.190 / 0.296 & 0.265 / 0.323 \\
+        iTransformer & 0.148 / 0.240 & 0.203 / 0.237 \\
+        TimeMixer    & 0.153 / 0.247 & \textbf{0.189} / 0.259 \\
+        \midrule
+        \textbf{\ModelName{} (Ours)} & \textbf{0.141} / \textbf{0.235} & 0.201 / \textbf{0.211} \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\subsection{Visualization of Centroid Features and Noise Filtering}
+\label{app:visualization}
+
+To intuitively illustrate how the proposed macro-to-micro paradigm handles local anomalies, Figure~\ref{fig:centroid_vis} compares raw micro-node sequences with their corresponding macro centroid features. While individual node trajectories often contain high-frequency noise and sharp local fluctuations, the macro centroids effectively preserve the smoother regional trends. This observation suggests that semantic clustering serves as a natural low-pass filter. By providing stable regional anchors, the cross-scale attention mechanism can more reliably correct noisy micro-level predictions. In this way, macro-level consistency helps shield node-level forecasting from localized anomalies and transient structural noise.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.8\linewidth]{figs/centroid_vis.pdf}
+    \caption{Visual comparison between raw node sequences (exhibiting high-frequency noise) and their corresponding macro centroid features (preserving smooth trends).}
+    \label{fig:centroid_vis}
+\end{figure}
+
+

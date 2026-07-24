@@ -1,0 +1,10 @@
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figs/Figure2.pdf}
+    \caption{Diagram of \ModelName.
+    (i) \textit{Spectral representation:} Node-level time series are partitioned via spectral clustering to derive representative regional dynamics $\mathbf{Z}$, which serve as macroscopic structural anchors for the system.
+    (ii) \textit{Training phase:} We process historical node signals $\mathbf{X}_{t-L+1:t}$ alongside future regional guidance $\mathbf{Z}_{t+1:t+P}$ using decoupled encoders. To bridge the discrepancy between training and inference, we employ a scheduled sampling strategy: ground-truth regional features are provided via teacher-forcing with probability $P_{\rm{tf}}$, while predicted rollouts $\hat{\mathbf{Z}}_{t+1:t+P}$ are utilized with probability $1-P_{\rm{tf}}$. 
+    Bidirectional information flow between scales is facilitated via cross-attention (MLP is omitted for clarity), which effectively bounds the interaction complexity to the number of clusters $M$ (where $M < N$), ensuring future-oriented guidance while maintaining linear scalability relative to the number of nodes.
+    }
+    \label{fig:nest_framework}
+\end{figure*}

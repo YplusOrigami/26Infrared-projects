@@ -1,0 +1,162 @@
+\section{Preliminary}
+We consider a spatiotemporal system consisting of $N$ correlated sensors, where observations at time $t$ are denoted by $\mathbf{X}_t \in \mathbb{R}^{N \times C}$. 
+Our goal is to forecast a future sequence of length $H$ given a historical context of length $L$, denoted as $\mathbf{X}_{t-L+1:t} \in \mathbb{R}^{N \times L \times C}$.
+
+To effectively model long-range dependencies while maintaining computational efficiency, we frame the problem as a patch-based autoregressive forecasting task. 
+At each step, the model predicts a subsequent future patch of length $P$ from the preceding $L$ steps. 
+During training, the model is optimized via single-step supervision on the predicted patch $\hat{\mathbf{X}}_{t+1 : t+P}$. During inference, the full horizon $H$ is generated auto-regressively: the model consumes its own predicted patches as context for subsequent iterations until the entire sequence is realized.
+
+\section{Method}
+In this section, we present the {\sc NeST} (Nested Spatio-Temporal) framework. {\sc NeST} adopts a hierarchical coarse-to-fine paradigm, where fine-grained node-level predictions are guided by stable, macroscopic centroid dynamics to mitigate the impact of localized noise.
+
+\subsection{From raw data to centroid features}
+Direct node-level forecasting is challenging due to the high dimensionality of the output space, as well as the presence of local noise, missing values, and short-term irregular fluctuations.
+To address this, we leverage spectral clustering~\cite{ng2001spectral, shi2000spectral} to extract latent region-level representations, that serve as structural anchors for the system, enabling abstract guidance for fine-grained node-level forecasting.
+
+\paragraph{Constructing the Temporal Affinity Matrix.}
+An effective regionalization should reflect temporal coherence, meaning that nodes assigned to the same region exhibit consistent long-term co-movement patterns.
+Affinity matrices derived from physical proximity or predefined topology are often insufficient, as they fail to capture latent semantic relationships that evolve with the system dynamics.
+
+
+To address this limitation, we construct a feature-driven affinity matrix 
+$\mathbf{A} \in \mathbb{R}^{N \times N}$ directly from raw temporal observations.
+Specifically, we partition the training sequence into $\tilde{T}$ non-overlapping temporal chunks, where $\tilde{T}$ is chosen to align with the intrinsic periodicity of the data (see Appendix~\ref{app:chunk_partition}).
+For each node, we compute an averaged representation within each chunk and define pairwise affinities as
+\begin{equation}
+\mathbf{A}_{ij} = \exp\!\left(
+- \frac{1}{2\sigma^2 \tilde{T}}
+\sum_{k=1}^{\tilde{T}}
+\left\lVert \mathbf{X}_i^{(k)} - \mathbf{X}_j^{(k)} \right\rVert_2^2
+\right),
+\end{equation}
+where $\mathbf{X}_i^{(k)} \in \mathbb{R}^{T_k}$ denotes the temporal subsequence of node $i$ in chunk $k$, and $\sigma$ controls the kernel bandwidth.
+This construction emphasizes similarity in long-term temporal evolution rather than short-term fluctuations.
+
+\textbf{Spectral representation.}
+Given the spatiotemporal affinity matrix $\mathbf{A}$, we compute the normalized graph Laplacian
+\begin{equation}
+\mathbf{L}_{\rm{sym}} = \mathbf{I} - \mathbf{D}^{-\frac{1}{2}} \mathbf{A} \mathbf{D}^{-\frac{1}{2}},
+\end{equation}
+where $D$ is the degree matrix with $D_{ii} = \sum_{j} \mathbf{A}_{ij}$. The Laplacian characterizes how node features vary over the learned affinity graph: nodes with strong affinities are encouraged to have similar embeddings, while weakly connected nodes are allowed to diverge. 
+In particular, the low-frequency eigenvectors of $\mathbf{L}_{\rm{sym}}$ capture dominant and globally consistent correlation structures in the spatiotemporal system.
+These components provide a principled basis for identifying coherent latent regions aligned by long-range temporal behavior.
+
+We then obtain $M$ regions with $M < N$ by applying K-means clustering to the spectral embeddings, resulting in an assignment matrix $S \in \{0,1\}^{N \times M}$.
+This yields an assignment matrix $\mathbf{S} \in \{0,1\}^{N \times M}$, where $S_{i,m}=1$ indicates that node $i$ is assigned to region $m$.
+The region-level representation at time $t$ is computed via average pooling:
+\begin{equation}
+\mathbf{Z}_{t,m} = \frac{\sum_{i=1}^{N} S_{i,m} \mathbf{X}_{t,i}}{\sum_{i=1}^{N} S_{i,m}}, 
+\quad m = 1, \dots, M,
+\end{equation}
+where $\mathbf{X}_{t,i} \in \mathbb{R}^{C}$ denotes the feature of node $i$ at time $t$. 
+This operation compresses node-level observations into compact centroid features for hierarchical forecasting. Crucially, this aggregation acts as a natural low-pass filter that smooths out high-frequency local anomalies while preserving underlying regional trends. A visual demonstration of how these centroid features provide stable anchors compared to noisy raw sequences is provided in Appendix~\ref{app:visualization}.
+
+To formally ground this intuition, assuming independent Gaussian noise $\epsilon_i$, we model the node observations as $\mathbf{X}_{i}=\mathbf{S}_{i} + \epsilon_{i}$. Theorem \ref{theo:SNR} demonstrates that aggregating nodes with similar patterns into latent regions significantly enhances the Signal-to-Noise Ratio (SNR).
+
+\input{chapters/theorem}
+
+This theorem provides the theoretical guarantee that our region-level modeling effectively suppresses local noise by maximizing intra-cluster correlation $\rho_{m}$; detailed proofs and derivations are provided in Appendix~\ref{app:therom}.
+
+\subsection{Nested Spatio-Temporal Forecasting}
+
+\textbf{Dual-Horizon Encoding.}
+To capture multi-scale dynamics across time and facilitate information interaction, we employ a projection layer that maps sequenced data $\mathbf{X}$ and $\mathbf{Z}$ into a $d$-dimensional space.
+At time-step $t$, the model processes two inputs that occupy entirely different temporal horizons: the historical node-level sequence $\mathbf{X}_{t-L+1 : t} \in \mathbb{R}^{N \times L \times C}$, covering the past $L$ steps, and the regional guidance $\mathbf{Z}_{t+1 : t+P} \in \mathbb{R}^{M\times P \times C}$, providing representative features for the targeted future. To unify these inputs at different scale, we first flatten their temporal and feature axes and project them into the latent space.
+\begin{align*}
+\mathbf{H}_x^{\text{past}} &= \text{Linear}_x(\text{Flatten}(\mathbf{X}_{t-L+1 : t})) + \mathbf{TE}_x + \mathbf{SE}_{\text{node}}, \\
+    \mathbf{H}_z^{\text{fut}} &= \text{Linear}_z(\text{Flatten}(\mathbf{Z}_{t+1 : t+P})) + \mathbf{TE}_z + \mathbf{SE}_{\text{region}},
+\end{align*} 
+where $\mathbf{H}_{x}^{\text{past}} \in \mathbb{R}^{N\times d}$ and $\mathbf{H}_{z}^{\text{fut}} \in \mathbb{R}^{M \times d}$ represent the latent tokens for the past node context and future region guidance, respectively. 
+To explicitly encode structural and periodic dynamics, we incorporate spatial embeddings ($\mathbf{SE}_{\text{node}}$ and $\mathbf{SE}_{\text{region}}$) to capture spatial identities, along with temporal embeddings ($\mathbf{TE}_x$ and $\mathbf{TE}_z$), which are learnable Time-of-Day and Day-of-Week features averaged across the horizon.
+
+\paragraph{Cross-Scale Interaction.}
+To couple fine-grained historical dynamics with coarse-grained future trends, we introduce a bidirectional cross-attention mechanism.
+Given a standard attention operator $\text{Attn}(Q,K,V)$, interaction proceeds in two ways.
+
+First, a top-down guidance step allows node-level tokens to query regional tokens:
+\begin{equation}
+\tilde{\mathbf{H}}_x =
+\text{Attn}(\mathbf{H}_x^{\text{past}}, \mathbf{H}_z^{\text{fut}}, \mathbf{H}_z^{\text{fut}}),
+\end{equation}
+enabling node representations to incorporate macroscopic evolutionary trends.
+
+Next, a bottom-up refinement step updates regional tokens by querying the enriched node features:
+\begin{equation}
+\tilde{\mathbf{H}}_z =
+\text{Attn}(\mathbf{H}_z^{\text{fut}}, \tilde{\mathbf{H}}_x, \tilde{\mathbf{H}}_x).
+\end{equation}
+This step anchors regional guidance in the most recent fine-grained context.
+Together, these interactions yield representations that are both locally detailed and globally predictive.
+
+\paragraph{Dual-Head Decoding.}
+Following cross-scale interaction, we decode both fine- and coarse-grained predictions.
+A node-level decoding head produces
+\[
+\hat{\mathbf{X}}_{t+1:t+P} = \text{Proj}_x(\tilde{\mathbf{H}}_x),
+\]
+while a regional decoding head predicts the next segment of macro dynamics:
+\[
+\hat{\mathbf{Z}}_{t+P+1:t+2P} = \text{Proj}_z(\tilde{\mathbf{H}}_z).
+\]
+The predicted regional states are recursively used as guidance for subsequent decoding steps, enabling nested auto-regressive generation.
+
+
+\paragraph{Teacher forcing and multi-step ahead rollout.}
+During inference, future regional guidance $\mathbf{Z}_{t+1:t+P}$ is unavailable, whereas training relies on teacher forcing and rollout prediction.
+To bridge this discrepancy, we first introduce a boundary modeling strategy based on masked guidance reconstruction.
+
+During training, a proportion of regional tokens is replaced with zero masks, and a dedicated boundary decoder is trained to recover the missing guidance:
+\begin{equation}
+\hat{\mathbf{Z}}_{t+1:t+P} =
+\text{Proj}_{\text{bd}}\!\left(
+\text{Attn}(\mathbf{H}^{\text{zeros}}_z, \tilde{\mathbf{H}}_x, \tilde{\mathbf{H}}_x)
+\right).
+\end{equation}
+, where $\mathbf{H}^{\text{zeros}}_z$ is the hidden state encoded from an all-zero mask, capturing the prior state before cross-scale interaction.
+
+Then, building on this initialized boundary $\hat{\mathbf{Z}}_{t+1:t+P}$, we execute a multi-step rollout. 
+Specifically, we let the rollout prediction for future macro-state $\hat{\mathbf{Z}}_{t+P+1:t+2P}$ be fed back as the guidance for the next time window. This establishes a coherent auto-regressive loop where evolving macro-trends continuously anchor and regularize the long-term micro-level predictions.
+
+At inference time, guidance is initialized with zero masks, and the reconstructed $\hat{\mathbf{Z}}_{t+1:t+P}$ serves as the structural anchor for node-level prediction.
+This strategy aligns training and inference behavior and stabilizes early rollout steps. 
+
+\subsection{Uncertainty-Aware guidance and Complexity}
+
+\paragraph{Robustness via Quantile Regression.}
+To mitigate error accumulation and estimate the uncertainty caused by inaccurate macro-level guidance, we explicitly model regional dynamics as predictive distributions rather than point estimates.
+We adopt quantile regression~\cite{1978Regression} to estimate multiple conditional quantiles $\{\tau_q\}_{q=1}^{Q}$ of future regional states, thereby capturing epistemic uncertainty in coarse-grained evolution:
+\begin{equation}
+\hat{\mathbf{Z}}_{t+1:t+P}^{(\tau_q)} =
+f^{(\tau_q)}\!\left(\tilde{\mathbf{H}}_{z}\right),
+\quad q = 1,\dots,Q.
+\end{equation}
+For inference, we use the median prediction ($\tau = 0.5$) as deterministic guidance for downstream node-level forecasting.
+This design leverages the inherent stability of macroscopic dynamics while reducing sensitivity to local noise and outliers, leading to more reliable long-horizon predictions.
+Details of the quantile regression loss are provided in Appendix~\ref{app:quantile_loss}.
+
+\paragraph{Training Objective.}
+The proposed model is trained end-to-end under a multi-task objective that jointly optimizes:
+(i) fine-grained node-level forecasting,
+(ii) uncertainty-aware regional forecasting, and
+(iii) masked guidance reconstruction to handle missing future context.
+The overall loss is defined as
+\begin{equation}
+\mathcal{L}
+=
+\mathcal{L}_{x}
++
+\lambda_{1}\mathcal{L}_{z}
++
+\lambda_{2}\mathcal{L}_{\rm{bd}},
+\end{equation}
+where $\mathcal{L}_{x}$ denotes the node-level forecasting loss,
+$\mathcal{L}_{z}$ supervises the multi-quantile predictions of regional dynamics,
+and $\mathcal{L}_{\rm{bd}}$ corresponds to the masked guidance reconstruction loss introduced for boundary modeling.
+The hyperparameters $\lambda_{1}$ and $\lambda_{2}$ control the trade-off between fine-grained accuracy, macro-level uncertainty modeling, and robustness to missing guidance.
+Formal definitions of each loss term are deferred to Appendix~\ref{app:loss}.
+
+\paragraph{Computational Complexity.}
+We analyze the computational complexity with respect to the number of nodes $N$, regions $M$ ($M < N$), latent dimension $d$, and the number of cross-attention layers $l$.
+In each layer, the dominant cost arises from cross-attention between node-level and region-level tokens, resulting in a complexity of $\mathcal{O}(NMd)$ per layer and $\mathcal{O}(lNMd)$ per forward pass.
+In contrast, a standard node-level transformer with full self-attention incurs $\mathcal{O}(lN^{2}d)$ complexity.
+Since $M < N$ in practice, the proposed hierarchical design substantially reduces the quadratic dependence on the number of nodes, achieving near-linear scaling while preserving global contextual modeling.

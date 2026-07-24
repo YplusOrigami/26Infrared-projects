@@ -1,0 +1,471 @@
+\documentclass[aspectratio=169, 10pt]{beamer}
+
+% ---- Theme ----
+\usetheme{metropolis}
+\metroset{block=fill}
+\setbeamertemplate{frame numbering}[fraction]
+
+% ---- Fonts ----
+\usepackage{fontspec}
+\usepackage{xeCJK}
+\setCJKmainfont{Noto Sans CJK SC}
+\setCJKsansfont{Noto Sans CJK SC}
+\setmainfont{DejaVu Sans}
+\setsansfont{DejaVu Sans}
+
+% ---- Packages ----
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, fit, backgrounds, decorations.pathreplacing}
+\usepackage{xcolor}
+\usepackage{amsmath}
+
+% ---- Colors ----
+\definecolor{primary}{HTML}{2E4057}
+\definecolor{accent}{HTML}{048A81}
+\definecolor{warn}{HTML}{D64045}
+\definecolor{mild}{HTML}{E07A2F}
+\definecolor{light}{HTML}{EDF2F4}
+\definecolor{purple}{HTML}{6B4E9B}
+\definecolor{frozen}{HTML}{7BA3C8}
+
+\setbeamercolor{frametitle}{bg=primary, fg=white}
+\setbeamercolor{progress bar}{fg=accent}
+\setbeamercolor{alerted text}{fg=warn}
+\setbeamercolor{example text}{fg=accent}
+
+% ---- TikZ styles ----
+\tikzset{
+  boxa/.style={draw=primary, rounded corners=3pt, minimum height=0.7cm,
+               font=\footnotesize, align=center, fill=primary!15},
+  boxb/.style={draw=accent, rounded corners=3pt, minimum height=0.7cm,
+               font=\footnotesize, align=center, fill=accent!15},
+  boxc/.style={draw=purple, rounded corners=3pt, minimum height=0.7cm,
+               font=\footnotesize, align=center, fill=purple!15},
+  boxd/.style={draw=mild, rounded corners=3pt, minimum height=0.7cm,
+               font=\footnotesize, align=center, fill=mild!15},
+  boxe/.style={draw=warn, rounded corners=3pt, minimum height=0.7cm,
+               font=\footnotesize, align=center, fill=warn!15},
+  boxf/.style={draw=frozen, rounded corners=3pt, minimum height=0.7cm,
+               font=\footnotesize, align=center, fill=frozen!20, dashed},
+  arr/.style={-{Stealth[length=4pt]}, thick, color=primary},
+  lbl/.style={font=\scriptsize, color=gray},
+}
+
+% ---- Metadata ----
+\title{遥感多波段长时序预测}
+\subtitle{第三周进度汇报}
+\date{2026年7月}
+
+% ====================================================================
+\begin{document}
+
+\maketitle
+
+\begin{frame}{本周内容}
+  \tableofcontents[hideallsubsections]
+\end{frame}
+
+% ====================================================================
+\section{NeST 论文解读}
+
+% ---- Slide 1: NeST 背景 + 核心思想 --------------------------------
+\begin{frame}{NeST：嵌套时空预测（arXiv:2605.16447，ICML 2026）}
+  \begin{columns}[T]
+    \begin{column}{0.44\textwidth}
+      \begin{block}{问题}
+        {\small
+        时空预测中，逐节点自回归存在两个缺陷：
+        \begin{itemize}
+          \item 节点级特征含大量局部噪声，模型易学到虚假相关
+          \item 自回归误差逐步累积，长序列精度急剧下降
+        \end{itemize}
+        }
+      \end{block}
+      \vspace{4pt}
+      \begin{block}{核心思想：宏观引导微观}
+        {\small
+        \begin{enumerate}
+          \item 离线谱聚类 $\to$ 将 $N$ 个节点划分为 $M{\ll}N$ 个区域
+          \item 区域质心平均池化，SNR 显著放大（定理1）
+          \item 预测时先估算\textbf{未来}宏观质心，再以此引导逐节点细粒度预测
+        \end{enumerate}
+        }
+      \end{block}
+      \vspace{4pt}
+      {\small \textcolor{accent}{关键词：}宏-微嵌套 $\cdot$ 跨尺度双向注意力 $\cdot$ Boundary Decoder $\cdot$ Scheduled Sampling}
+    \end{column}
+    \begin{column}{0.52\textwidth}
+      \begin{center}
+      \begin{tikzpicture}[node distance=0.55cm and 0.3cm]
+        % Spectral clustering block
+        \node[boxa, text width=2.8cm] (sc)
+          {谱聚类\\$N$ 节点 $\to$ $M$ 区域\\分配矩阵 $\mathbf{S}$};
+        \node[boxb, text width=2.8cm, below=of sc] (enc)
+          {历史编码\\$\mathbf{H}_x^{\text{past}} \in \mathbb{R}^{N\times d}$\\$\mathbf{H}_z^{\text{fut}} \in \mathbb{R}^{M\times d}$};
+        \node[boxc, text width=2.8cm, below=of enc] (attn)
+          {跨尺度双向注意力\\Top-Down: $x$ query $z$\\Bottom-Up: $z$ refine by $x$};
+        \node[boxd, text width=2.8cm, below=of attn] (dec)
+          {双头解码\\节点头 $\hat{\mathbf{X}}_{t+1:t+P}$\\区域头 $\hat{\mathbf{Z}}_{t+P+1:t+2P}$};
+
+        \draw[arr] (sc) -- (enc);
+        \draw[arr] (enc) -- (attn);
+        \draw[arr] (attn) -- (dec);
+
+        % feedback arrow
+        \draw[arr, bend left=55, color=mild]
+          (dec.east) to node[right, font=\tiny, color=mild]{下步引导} (enc.east);
+
+        % boundary decoder annotation
+        \node[lbl, right=0.15cm of attn, text width=1.5cm]
+          {推断时：\\Boundary\\Decoder\\冷启动};
+      \end{tikzpicture}
+      \end{center}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---- Slide 2: NeST 方法细节 + 实验结果 ----------------------------
+\begin{frame}{NeST：方法细节与实验}
+  \begin{columns}[T]
+    \begin{column}{0.50\textwidth}
+      \textbf{\small 三阶段流程}
+      \vspace{4pt}
+
+      \begin{tikzpicture}[node distance=0.4cm]
+        \node[boxa, text width=4.2cm] (pre)
+          {\textbf{离线预处理}（一次性）\\时序亲和矩阵 $\to$ 归一化 Laplacian\\$\to$ 谱嵌入 + K-means $\to$ $\mathbf{S}$\\$\to$ 区域质心序列 $\mathbf{Z}_{\rm proto}$};
+        \node[boxb, text width=4.2cm, below=0.3cm of pre] (train)
+          {\textbf{训练}\\\textbullet\ Boundary Decoder 估算 $\hat{\mathbf{Z}}_{t+1}$\\\textbullet\ Scheduled Sampling 混合真值/估算\\\textbullet\ 联合优化 $\mathcal{L}_x + \lambda_1\mathcal{L}_z + \lambda_2\mathcal{L}_{\rm bd}$};
+        \node[boxd, text width=4.2cm, below=0.3cm of train] (infer)
+          {\textbf{推断}（自回归 $k$ 步）\\step 0: 零引导 $\to$ BD 估算 $\to$ 预测\\step $k$: 上步区域头输出作为引导};
+        \draw[arr] (pre)--(train); \draw[arr] (train)--(infer);
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \textbf{\small 实验结果（LargeST Benchmark）}
+      \vspace{4pt}
+
+      {\small
+      \begin{tabularx}{\textwidth}{lXX}
+        \toprule
+        数据集 & 节点数 & MAE 提升 \\
+        \midrule
+        GBA & 2{,}352 & \textcolor{accent}{$-4.7\%$} \\
+        GLA & 3{,}834 & \textcolor{accent}{$-5.1\%$} \\
+        CA  & 8{,}600 & \textcolor{accent}{$-4.3\%$} \\
+        \bottomrule
+      \end{tabularx}
+      }
+      \vspace{6pt}
+
+      \begin{block}{消融结论}
+        {\small
+        \begin{itemize}
+          \item 去掉跨尺度注意力：MAE $+1.03$
+          \item 用历史质心替代未来质心引导：MAE $+0.91$
+          \item 随机分区代替谱聚类：MAE $+0.34$
+        \end{itemize}
+        \vspace{2pt}
+        \textbf{未来引导不可替代，语义聚类不可省略}
+        }
+      \end{block}
+
+      \vspace{4pt}
+      {\small 训练效率：相比 PatchSTG 提升 \textcolor{accent}{59\%}；\\
+      48步长时序预测中优势随步长增大而扩大}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ====================================================================
+\section{迁移思路}
+
+% ---- Slide 3: 迁移到台风预测 --------------------------------------
+\begin{frame}{将 NeST 迁移至台风红外图像预测}
+  \begin{columns}[T]
+    \begin{column}{0.46\textwidth}
+      \textbf{\small 原文 $\leftrightarrow$ 本项目类比}
+      \vspace{4pt}
+
+      {\small
+      \begin{tabularx}{\textwidth}{lX}
+        \toprule
+        NeST 原文 & 本项目 \\
+        \midrule
+        $N$ 传感器节点 & $64{\times}64$ 图像位置 token \\
+        $M$ 区域质心 & 同尺度 macro token map \\
+        谱聚类离线分区 & 卷积 MacroEncoder 学习编码 \\
+        区域质心（均值池化） & MacroEncoder $(256{\to}64)$ \\
+        跨尺度双向注意力 & CrossScaleBlock（逐空间位置） \\
+        Boundary Decoder & $\mathbf{Z}_{\rm guide}{=}\mathbf{0}$ 冷启动 \\
+        Scheduled Sampling & 按概率 $p_{ss}$ 混用 GT macro \\
+        \bottomrule
+      \end{tabularx}
+      }
+    \end{column}
+    \begin{column}{0.50\textwidth}
+      \textbf{\small 关键差异与设计选择}
+      \vspace{4pt}
+
+      \begin{block}{为何用 Encoder 代替谱聚类}
+        {\small
+        原文中质心可由节点值直接聚合（无信息损失）。\\
+        图像节点为像素，降至 $64{\times}64$ 需要可学习编码，\\
+        用 \textbf{MacroEncoder}（2层卷积 + LatLonFiLM）实现。
+        }
+      \end{block}
+      \vspace{4pt}
+
+      \begin{block}{FiLM 位置注入}
+        {\small
+        台风位置（lat/lon）对图像特征分布影响显著，\\
+        在编码器每层注入经纬度 FiLM 调制，\\
+        使 macro token 携带空间位置语义。
+        }
+      \end{block}
+      \vspace{4pt}
+
+      \begin{block}{图像解码器中的宏观引导}
+        {\small
+        ImageDecoder 上采样时，用 macro token\\
+        通过 $\_$MacroFiLM 调制图像特征，\\
+        实现"宏观状态引导逐像素重建"。
+        }
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ====================================================================
+\section{模型训练流程}
+
+% ---- Slide 4: NeST 主训练流程图 -----------------------------------
+\begin{frame}{本项目 NeST 主训练流程}
+  \begin{center}
+  \begin{tikzpicture}[node distance=0.45cm and 0.7cm, font=\small]
+
+    % Input
+    \node[boxa, text width=2.6cm] (inp)
+      {输入\\$\mathbf{I}_{\rm in}$ $(B,6,1,256,256)$\\$\mathbf{m}_{\rm in}$ $(B,6,4)$};
+
+    % MacroEncoder
+    \node[frozen, right=0.8cm of inp] (enc)
+      {MacroEncoder\\{\scriptsize (冻结)}\\$256{\to}64$ px\\+ LatLonFiLM};
+
+    % past_feat
+    \node[boxb, text width=2.2cm, right=0.6cm of enc] (pf)
+      {past\_feat\\$(B,6,C,64,64)$};
+
+    % Rolling loop label
+    \node[boxc, text width=2.5cm, below=0.7cm of pf] (core)
+      {NeSTCore\\CrossScaleBlock $\times 4$\\Top-Down + Bottom-Up};
+
+    % Z_guide
+    \node[boxd, text width=2.0cm, left=0.6cm of core] (zg)
+      {$\mathbf{Z}_{\rm guide}$\\$(B,P,C,64,64)$\\step 0: \textbf{zeros}};
+
+    % node_feat / Z_next
+    \node[boxb, text width=1.8cm, below=0.6cm of core, xshift=-1.4cm] (nf)
+      {node\_feat\\$(B,P,C,64,64)$};
+    \node[boxd, text width=1.8cm, below=0.6cm of core, xshift=1.4cm] (zn)
+      {$\hat{\mathbf{Z}}_{\rm next}$\\$(B,P,C,64,64)$};
+
+    % Decoders
+    \node[boxa, text width=2.0cm, below=0.55cm of nf] (imgd)
+      {ImageDecoder\\+ MacroFiLM\\$64{\to}256$ px};
+    \node[boxa, text width=2.0cm, below=0.55cm of zn] (sc)
+      {ScalarHead\\GAP + MLP\\$\to$ (lat, lon)};
+
+    % Outputs
+    \node[boxe, text width=2.0cm, below=0.5cm of imgd] (oi)
+      {$\hat{\mathbf{I}}$ $(B,12,1,256,256)$};
+    \node[boxe, text width=2.0cm, below=0.5cm of sc] (oll)
+      {$\hat{\ell}$ $(B,12,2)$};
+
+    % SS feedback
+    \node[boxd, text width=1.6cm, left=0.5cm of zg, yshift=0cm] (ss)
+      {Scheduled\\Sampling\\$p_{ss}$ GT / pred};
+
+    % Arrows
+    \draw[arr] (inp) -- (enc);
+    \draw[arr] (enc) -- (pf);
+    \draw[arr] (pf) -- (core);
+    \draw[arr] (zg) -- (core);
+    \draw[arr] (core) -- (nf);
+    \draw[arr] (core) -- (zn);
+    \draw[arr] (nf) -- (imgd);
+    \draw[arr] (nf) -- (sc);
+    \draw[arr] (zg.south) -- ++(0,-0.15) -| (imgd.north);
+    \draw[arr] (imgd) -- (oi);
+    \draw[arr] (sc) -- (oll);
+
+    % Z_next feedback to Z_guide
+    \draw[arr, color=mild, bend left=40]
+      (zn.north) to node[above, font=\tiny, color=mild]{下步引导} (ss.south);
+    \draw[arr, color=mild] (ss) -- (zg);
+
+    % past_feat update
+    \draw[arr, color=accent, bend right=45, dashed]
+      (oi.west) to node[left, font=\tiny, color=accent, align=left]{re-encode\slash{}slide} (pf.south);
+
+    % Loss label
+    \node[below=0.15cm of oi, font=\scriptsize, color=warn]
+      {$\mathcal{L} = \mathcal{L}_{\rm img} + \mathcal{L}_{\rm ll} + 0.01\mathcal{L}_{\rm mac} + \mathcal{L}_{\rm grad} + 0.1\mathcal{L}_{\rm fft}$};
+
+  \end{tikzpicture}
+  \end{center}
+\end{frame}
+
+% ====================================================================
+\section{Encoder 预训练}
+
+% ---- Slide 5: Encoder 重建训练流程 --------------------------------
+\begin{frame}{MacroEncoder 自监督预训练：重建任务}
+  \begin{columns}[T]
+    \begin{column}{0.50\textwidth}
+      \begin{center}
+      \begin{tikzpicture}[node distance=0.5cm and 0.5cm, font=\small]
+
+        \node[boxa, text width=2.4cm] (img)
+          {输入帧\\$(B,1,256,256)$\\+ latlon $(B,2)$};
+
+        \node[boxb, text width=2.4cm, below=of img] (enc)
+          {MacroEncoder\\Conv$\times$2 + LatLonFiLM\\$256{\to}64$ px\\$\mathbf{z}\ (B,C,64,64)$};
+
+        \node[boxc, text width=2.4cm, below=of enc] (dec)
+          {MacroDecoder\\ConvTrans$\times$2 + LatLonFiLM\\$64{\to}256$ px\\（仅预训练使用）};
+
+        \node[boxe, text width=2.4cm, below=of dec] (recon)
+          {重建图像 $\hat{\mathbf{I}}$\\$(B,1,256,256)$};
+
+        \draw[arr] (img)--(enc);
+        \draw[arr] (enc)--(dec);
+        \draw[arr] (dec)--(recon);
+
+        % Loss
+        \draw[arr, color=warn, bend left=50]
+          (recon.east) to node[right, font=\scriptsize, color=warn, align=left]
+            {$\mathcal{L} = \text{MSE}(\hat{\mathbf{I}}, \mathbf{I})$\\$+\lambda_{\rm grad}\mathcal{L}_{\rm grad}$}
+          (img.east);
+
+      \end{tikzpicture}
+      \end{center}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \begin{block}{设计动机}
+        {\small
+        CrossScaleBlock 需要有意义的 macro token 作为输入。\\
+        若 encoder 从随机初始化开始与主模型同时训练，\\
+        早期 macro token 质量差，双向注意力无法有效学习。\\[4pt]
+        \textbf{先单独预训练 encoder，主训练时冻结，\\
+        保证 macro token 质量稳定。}
+        }
+      \end{block}
+      \vspace{4pt}
+
+      \begin{block}{训练配置}
+        {\small
+        \begin{tabularx}{\textwidth}{lX}
+          数据集 & FlatFrameDataset，134,723 帧 \\
+          Epochs & 30 \\
+          Batch  & 64 \\
+          Loss   & MSE + gradient loss \\
+          参数量 & 16,739（MacroAE 全体）\\
+          Encoder & 7,600 参数 \\
+        \end{tabularx}
+        }
+      \end{block}
+      \vspace{4pt}
+      {\small 训练完成后，仅保存 encoder 权重（\texttt{mae\_encoder\_only.pt}），\\
+      decoder 丢弃，主训练以 \texttt{--encoder-ckpt} 加载并冻结。}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---- Slide 6: 重建效果展示 ----------------------------------------
+\begin{frame}{重建训练效果}
+  \begin{columns}[T]
+    \begin{column}{0.58\textwidth}
+      \begin{center}
+        \includegraphics[width=\textwidth]{../../figures/mae_recon_check.png}
+        {\small\color{gray} 图：随机抽取 3 帧，左列原图，右列重建结果}
+      \end{center}
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      \begin{block}{收敛曲线}
+        {\small
+        \begin{tabularx}{\textwidth}{lX}
+          \toprule
+          指标 & 最终值 \\
+          \midrule
+          val\_loss & 0.0014 \\
+          val\_MSE  & 0.0011 \\
+          BT 还原误差 & ${\approx}0.8\,\text{K}$ \\
+          \bottomrule
+        \end{tabularx}
+        }
+      \end{block}
+      \vspace{6pt}
+
+      \begin{block}{结论}
+        {\small
+        \begin{itemize}
+          \item 台风眼结构、螺旋云带清晰重建
+          \item 亮温误差仅 $0.8\,\text{K}$（归一化后 $0.03\sigma$）
+          \item 梯度损失有效抑制了 MSE 产生的模糊
+          \item Encoder 具备充分的图像结构表达能力
+        \end{itemize}
+        \vspace{4pt}
+        \textbf{预训练质量达标，可冻结权重\\供主模型使用。}
+        }
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---- Summary -------------------------------------------------------
+\begin{frame}{本周小结}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{已完成}
+        {\small
+        \begin{itemize}
+          \item 精读 NeST 论文，整理方法细节
+          \item 设计台风图像预测的 NeST 迁移方案
+          \item 实现 MacroEncoder + MacroDecoder 自监督预训练脚本
+          \item 完成 30 epoch 预训练，验证重建质量（BT 误差 $0.8\,\text{K}$）
+          \item 主模型加入 \texttt{--encoder-ckpt} 冻结加载支持
+          \item 修复 macro loss 爆炸（encoder 冻结 + lam\_mac 降低）
+          \item 启动主训练（正在运行，ep20 val\_img=0.39，稳定收敛）
+        \end{itemize}
+        }
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{下周计划}
+        {\small
+        \begin{itemize}
+          \item 等待主训练完成（约 40h），评估 val 指标
+          \item 推理可视化：预测图像 vs 真值对比
+          \item 分析 LatLonFiLM 是否有效注入位置信息（probing test）
+          \item 探索将 LatLonFiLM 解冻参与主训练
+          \item 考虑在 NeSTCore 输入端直接注入经纬度特征
+        \end{itemize}
+        }
+      \end{block}
+      \vspace{8pt}
+      \begin{alertblock}{当前状态}
+        {\small
+        主训练 ep20/60，val\_loss=0.529，稳定下降，\\
+        无 loss 爆炸，macro 分量平稳（0.0025），\\
+        ETA $\approx$ 34 小时。
+        }
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\end{document}
