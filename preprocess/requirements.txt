@@ -13,3 +13,7 @@ scipy==1.18.0
 satpy>=0.51.0
 s3fs>=2024.2.0
 fsspec>=2024.2.0
+
+# Required for fetch_satellite.py (GOES ABI L1b netCDF)
+netCDF4>=1.7.0
+xarray>=2024.2.0   # fallback if netCDF4 unavailable
