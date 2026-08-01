@@ -357,7 +357,10 @@ def main(argv=None):
     t0 = time.time()
 
     for ep in range(1, args.epochs + 1):
-        # Linearly ramp scheduled-sampling probability
+        # Linearly ramp scheduled-sampling probability:
+        # ss_prob = probability of using the model's own prediction as Z_guide.
+        # Starts at 0 (always GT) and ramps up to ss_max (mostly self-predicted),
+        # closing the train/inference gap as training progresses.
         ss_prob = args.ss_max * (ep - 1) / max(1, args.epochs - 1)
 
         tr_m = run_epoch(model, train_loader, opt, device,

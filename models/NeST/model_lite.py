@@ -371,13 +371,16 @@ class NeSTLite(nn.Module):
             pred_latlon_list.append(ll_flat.view(B, p_eff, 2))
             macro_pred_list.append(Z_next[:, :p_eff])
 
-            # Scheduled sampling for Z_guide
-            if macro_gt is not None and ss_prob > 0.0 and (start + P) < self.t_pred:
-                mask = torch.rand(B, device=feats_in.device) < ss_prob
+            # Scheduled sampling for Z_guide.
+            # mask=True → use model's own prediction (probability = ss_prob).
+            # mask=False → use GT (probability = 1 - ss_prob).
+            # ss_prob ramps 0→ss_max over training, closing the train/inference gap.
+            if macro_gt is not None and ss_prob < 1.0 and (start + P) < self.t_pred:
+                use_pred = torch.rand(B, device=feats_in.device) < ss_prob
                 gt_patch   = macro_gt[:, start + p_eff : start + p_eff + P]
                 pred_patch = Z_next.detach()
-                m = mask.view(B, 1, 1, 1, 1).expand_as(pred_patch)
-                Z_guide = torch.where(m, gt_patch, pred_patch)
+                m = use_pred.view(B, 1, 1, 1, 1).expand_as(pred_patch)
+                Z_guide = torch.where(m, pred_patch, gt_patch)
             else:
                 Z_guide = Z_next.detach()
 

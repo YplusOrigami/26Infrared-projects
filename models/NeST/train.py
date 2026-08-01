@@ -261,10 +261,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--c-mac",   type=int,   default=32,
                    help="macro token channels C_mac (64×64×C_mac macro token map)")
     p.add_argument("--d-cross", type=int,   default=64,
-                   help="hidden dim inside CrossScaleBlock attention")
+                   help="hidden dim inside DeformableCrossScaleBlock")
     p.add_argument("--n-heads", type=int,   default=4)
     p.add_argument("--n-cross", type=int,   default=4,
-                   help="number of CrossScaleBlock layers per rollout step")
+                   help="number of DeformableCrossScaleBlock layers per rollout step")
+    p.add_argument("--K",       type=int,   default=4,
+                   help="deformable sampling points per query (top-down=K, bottom-up=2K)")
     p.add_argument("--dropout", type=float, default=0.0)
 
     # Misc
@@ -276,6 +278,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--encoder-ckpt", type=Path, default=None,
                    help="path to encoder-only weights from pretrain_encoder.py "
                         "(mae_encoder_only.pt); loaded before training begins")
+    p.add_argument("--node-encoder-ckpt", type=Path, default=None,
+                   help="path to NodeEncoder weights from pretrain_node_encoder.py "
+                        "(node_encoder_only.pt); loaded and frozen before training")
     return p
 
 
@@ -388,8 +393,8 @@ def main(argv=None) -> None:
     # ── Build model ───────────────────────────────────────────────────────────
     model = NeST(
         c_mac=args.c_mac, d=args.d_cross, n_heads=args.n_heads,
-        n_cross=args.n_cross, p_patch=3,
-        t_in=t_in, t_pred=t_pred, dropout=args.dropout,
+        n_cross=args.n_cross, K=args.K, p_patch=3,
+        t_in=t_in, t_pred=t_pred,
     ).to(device)
 
     n_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
@@ -407,6 +412,17 @@ def main(argv=None) -> None:
         for p in model.mac_encoder.parameters():
             p.requires_grad = False
         log.write(f"Loaded pre-trained encoder from {args.encoder_ckpt} (frozen)")
+
+    # Load pre-trained NodeEncoder weights if provided
+    if args.node_encoder_ckpt is not None:
+        if not args.node_encoder_ckpt.exists():
+            log.write(f"ERROR: --node-encoder-ckpt not found: {args.node_encoder_ckpt}")
+            sys.exit(1)
+        node_enc_state = torch.load(args.node_encoder_ckpt, map_location=device)
+        model.nest_core.node_encoder.load_state_dict(node_enc_state)
+        for p in model.nest_core.node_encoder.parameters():
+            p.requires_grad = False
+        log.write(f"Loaded pre-trained NodeEncoder from {args.node_encoder_ckpt} (frozen)")
 
     args.ckpt_dir.mkdir(parents=True, exist_ok=True)
     best_path = args.ckpt_dir / f"nest_{args.mode}_best.pt"
